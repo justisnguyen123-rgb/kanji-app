@@ -557,3 +557,106 @@ body {
 .romaji-toggle { font-size: 0.8rem; color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
 .romaji-preview { font-size: 1.05rem; min-height: 1.3em; color: var(--accent); }
 .romaji-help { font-size: 0.72rem; color: var(--text-muted); line-height: 1.4; }
+
+/* Menu of the Day */
+.menu-toggles { align-items: center; margin-bottom: 10px; }
+.chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.menu-hint { font-size: 0.75rem; color: var(--text-muted); margin-left: auto; }
+.menu-status {
+  text-align: center;
+  color: var(--text-muted);
+  padding: 30px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+}
+.menu-paper {
+  background: var(--surface);
+  border: 3px double var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 18px 16px;
+}
+.menu-shop-type {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  text-align: center;
+}
+.menu-shop { font-size: 1.6rem; font-weight: 700; text-align: center; margin: 4px 0 6px; }
+.menu-section { margin-top: 16px; }
+.menu-section-title {
+  display: inline-block;
+  font-size: 1.05rem;
+  font-weight: 700;
+  border-bottom: 2px solid var(--accent);
+  padding-bottom: 3px;
+  margin-bottom: 8px;
+}
+.menu-items { display: flex; flex-direction: column; }
+.menu-item { padding: 8px 2px; border-bottom: 1px dotted var(--border); }
+.menu-item-main { display: flex; align-items: baseline; gap: 6px; }
+.menu-item-name { font-size: 1.05rem; }
+.menu-leader { flex: 1; min-width: 12px; border-bottom: 1px dotted var(--text-muted); opacity: 0.5; transform: translateY(-4px); }
+.menu-price { white-space: nowrap; font-weight: 600; }
+.menu-item-en { font-size: 0.78rem; color: var(--text-muted); margin-top: 2px; }
+.tappable { cursor: pointer; border-radius: 6px; }
+.tappable:active { background: var(--tag-bg); }
+.menu-text rt { font-size: 0.55em; color: var(--accent); }
+
+.menu-board {
+  writing-mode: vertical-rl;
+  height: 320px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: 8px 0;
+}
+.menu-vitem {
+  display: flex;
+  align-items: center;
+  padding: 6px 8px;
+  border-left: 1px dotted var(--border);
+  line-height: 1.7;
+}
+.menu-vitem .menu-item-name { font-size: 1.15rem; letter-spacing: 0.08em; }
+.menu-vspacer { flex: 1; min-block-size: 12px; }
+.menu-vitem .menu-price { font-size: 0.95rem; }
+.tcy { text-combine-upright: all; -webkit-text-combine: horizontal; }
+
+.menu-notices { margin-top: 16px; display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--text-muted); }
+.menu-another { margin-top: 12px; width: 100%; }
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 50;
+}
+.sheet {
+  background: var(--surface);
+  color: var(--text);
+  width: 100%;
+  max-width: 640px;
+  max-height: 75vh;
+  overflow-y: auto;
+  border-radius: 16px 16px 0 0;
+  padding: 16px 18px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.15);
+}
+.sheet-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.sheet-ja { font-size: 1.6rem; font-weight: 600; }
+.sheet .card-reading { justify-content: flex-start; }
+.sheet-en { font-size: 1.05rem; font-weight: 600; }
+.sheet-price { color: var(--text-muted); font-weight: 400; }
+.sheet .pattern-tag, .sheet .chip { align-self: flex-start; }
+.sheet-deck { font-size: 0.8rem; color: #2f8a5b; font-weight: 600; }

@@ -130,6 +130,7 @@
     rules: document.getElementById('view-rules'),
     learn: document.getElementById('view-learn'),
     practice: document.getElementById('view-practice'),
+    menu: document.getElementById('view-menu'),
   };
 
   function showView(name) {
@@ -156,6 +157,18 @@
       card.append(info, learnBtn);
       groupListEl.append(card);
     });
+
+    const menuCard = el('div', 'group-card');
+    const menuInfo = el('div', 'group-card-info');
+    menuInfo.append(
+      el('div', 'group-card-name', 'Menu of the Day'),
+      el('div', 'group-card-count', 'new menu every day'),
+      el('div', 'group-card-desc', 'A realistic Japanese menu from a different kind of shop each day. Tap anything to read it. Uses your Gemini key.'),
+    );
+    const menuBtn = el('button', 'btn btn-learn-inline', 'Open');
+    menuBtn.addEventListener('click', () => window.KanjiApp.openMenu());
+    menuCard.append(menuInfo, menuBtn);
+    groupListEl.append(menuCard);
 
     const practiceCard = el('div', 'group-card');
     const practiceInfo = el('div', 'group-card-info');
@@ -445,6 +458,7 @@
     canSpeak,
     wordMap,
     openPractice: () => {},
+    openMenu: () => {},
   };
 
   renderHome();

@@ -1,16 +1,9 @@
 (() => {
   const App = window.KanjiApp;
 
-  const KEY_STORE = 'kc_gemini_key';
-  const MODEL_STORE = 'kc_gemini_model';
   const LEVEL_STORE = 'kc_level';
   const MODE_STORE = 'kc_reply_mode';
   const ROMAJI_STORE = 'kc_romaji';
-
-  const MODELS = [
-    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (fast)' },
-    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (smarter, slower)' },
-  ];
 
   const LEVELS = {
     beginner: {
@@ -78,8 +71,6 @@
     required: ['summary_en', 'went_well', 'to_review', 'new_words'],
   };
 
-  class ChatError extends Error {}
-
   // ---- helpers ----
 
   function el(tag, className, text) {
@@ -95,76 +86,12 @@
   function save(key, value) {
     try { localStorage.setItem(key, value); return true; } catch (e) { return false; }
   }
-  function drop(key) {
-    try { localStorage.removeItem(key); } catch (e) { /* storage unavailable */ }
-  }
 
   const bodyEl = document.getElementById('practice-body');
   const titleEl = document.getElementById('practice-title');
   const backBtn = document.getElementById('btn-practice-back');
 
   let chat = null;
-
-  // ---- API ----
-
-  function friendlyError(status, data) {
-    const detail = data && data.error && data.error.message ? String(data.error.message).slice(0, 220) : '';
-    if (status === 429) return 'You have hit the free-tier rate limit. Wait a minute and try again.';
-    if (status === 400 && /api key/i.test(detail)) return 'Google rejected the API key. Open settings, remove it and paste it again.';
-    if (status === 401 || status === 403) return `Access denied for this key. ${detail}`.trim();
-    if (status === 404) return `That model is not available to your key. Try the other model in settings. ${detail}`.trim();
-    return `Request failed (${status}). ${detail}`.trim();
-  }
-
-  async function callGemini(history, schema) {
-    const key = load(KEY_STORE, '');
-    const model = load(MODEL_STORE, MODELS[0].id);
-    const body = {
-      systemInstruction: { parts: [{ text: chat.system }] },
-      contents: history.map(h => ({ role: h.role, parts: [{ text: h.text }] })),
-      generationConfig: {
-        temperature: 0.8,
-        responseMimeType: 'application/json',
-        responseSchema: schema,
-      },
-    };
-
-    let res;
-    try {
-      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify(body),
-      });
-    } catch (e) {
-      throw new ChatError('Network error. Check your connection and try again.');
-    }
-
-    let data = null;
-    try { data = await res.json(); } catch (e) { /* non-JSON error body */ }
-    if (!res.ok) throw new ChatError(friendlyError(res.status, data));
-
-    const block = data && data.promptFeedback && data.promptFeedback.blockReason;
-    if (block) throw new ChatError(`The request was blocked (${block}). Try rephrasing.`);
-
-    const parts = (data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
-    const text = parts.map(p => p.text || '').join('');
-    if (!text) throw new ChatError('The AI returned an empty reply. Try again.');
-    return text;
-  }
-
-  function parseJson(raw, requiredField) {
-    let obj;
-    try {
-      obj = JSON.parse(raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
-    } catch (e) {
-      throw new ChatError('The AI reply was not in the expected format. Try again.');
-    }
-    if (!obj || typeof obj[requiredField] !== 'string' && !Array.isArray(obj[requiredField])) {
-      throw new ChatError('The AI reply was missing fields. Try again.');
-    }
-    return obj;
-  }
 
   function buildSystemPrompt(scenario, levelKey) {
     const level = LEVELS[levelKey];
@@ -206,7 +133,7 @@ RULES
     titleEl.textContent = 'Practice with AI';
     bodyEl.replaceChildren();
 
-    if (!load(KEY_STORE, '')) {
+    if (!Gemini.getKey()) {
       bodyEl.append(setupCard());
       return;
     }
@@ -255,7 +182,7 @@ RULES
         msg.textContent = 'That does not look like an API key. Copy the whole key with no spaces.';
         return;
       }
-      if (!save(KEY_STORE, value)) {
+      if (!Gemini.setKey(value)) {
         msg.textContent = 'Could not save the key: this browser is blocking storage.';
         return;
       }
@@ -288,14 +215,14 @@ RULES
     const modelRow = el('div', 'pr-row');
     modelRow.append(el('span', 'pr-label', 'Model'));
     const select = el('select', 'pr-select');
-    const savedModel = load(MODEL_STORE, MODELS[0].id);
-    MODELS.forEach(m => {
+    const savedModel = Gemini.getModel();
+    Gemini.MODELS.forEach(m => {
       const opt = el('option', null, m.label);
       opt.value = m.id;
       opt.selected = m.id === savedModel;
       select.append(opt);
     });
-    select.addEventListener('change', () => save(MODEL_STORE, select.value));
+    select.addEventListener('change', () => Gemini.setModel(select.value));
     modelRow.append(select);
 
     const keyRow = el('div', 'pr-row');
@@ -303,7 +230,7 @@ RULES
     const remove = el('button', 'btn', 'Remove key');
     remove.addEventListener('click', () => {
       if (confirm('Remove the saved API key from this device?')) {
-        drop(KEY_STORE);
+        Gemini.clearKey();
         renderMenu();
       }
     });
@@ -670,8 +597,8 @@ RULES
     const typing = addTyping();
 
     try {
-      const raw = await callGemini(chat.history, TURN_SCHEMA);
-      const turn = parseJson(raw, 'reply_ja');
+      const raw = await Gemini.call(chat.system, chat.history, TURN_SCHEMA);
+      const turn = Gemini.parseJson(raw, 'reply_ja');
       chat.history.push({ role: 'model', text: raw });
       typing.remove();
       if (userBubble) addFeedback(userBubble, turn.correction);
@@ -685,7 +612,7 @@ RULES
         userBubble.remove();
         if (currentMode() === 'type') chat.draft = text;
       }
-      const message = err instanceof ChatError ? err.message : 'Something went wrong. Try again.';
+      const message = err instanceof Gemini.Error ? err.message : 'Something went wrong. Try again.';
       addNotice(message, hidden ? () => sendTurn(text, true) : null);
     } finally {
       setBusy(false);
@@ -739,14 +666,14 @@ RULES
     setBusy(true);
     const typing = addTyping();
     try {
-      const raw = await callGemini([...chat.history, { role: 'user', text: SUMMARY_PROMPT }], SUMMARY_SCHEMA);
-      const summary = parseJson(raw, 'summary_en');
+      const raw = await Gemini.call(chat.system, [...chat.history, { role: 'user', text: SUMMARY_PROMPT }], SUMMARY_SCHEMA);
+      const summary = Gemini.parseJson(raw, 'summary_en');
       typing.remove();
       chat.ended = true;
       renderSummary(summary);
     } catch (err) {
       typing.remove();
-      addNotice(err instanceof ChatError ? err.message : 'Could not make the summary. Try again.', finish);
+      addNotice(err instanceof Gemini.Error ? err.message : 'Could not make the summary. Try again.', finish);
     } finally {
       setBusy(false);
     }

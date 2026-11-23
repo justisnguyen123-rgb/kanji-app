@@ -10,7 +10,7 @@
 <meta name="theme-color" content="#b8452f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="style.css?v=20261024">
+<link rel="stylesheet" href="style.css?v=20261123">
 </head>
 <body>
 <div id="app">
@@ -80,6 +80,15 @@
     <div id="practice-body"></div>
   </section>
 
+  <!-- MENU VIEW: Menu of the Day (rendered by menu.js) -->
+  <section id="view-menu" class="view" hidden>
+    <header class="topbar">
+      <button class="btn btn-back" id="btn-menu-back">&larr; Back</button>
+      <h1>Menu of the Day</h1>
+    </header>
+    <div id="menu-body"></div>
+  </section>
+
   <!-- LEARN VIEW: flashcard session -->
   <section id="view-learn" class="view" hidden>
     <header class="topbar">
@@ -110,9 +119,11 @@
   </section>
 
 </div>
-<script src="data.js?v=20261024"></script>
-<script src="app.js?v=20261024"></script>
-<script src="romaji.js?v=20261024"></script>
-<script src="chat.js?v=20261024"></script>
+<script src="data.js?v=20261123"></script>
+<script src="app.js?v=20261123"></script>
+<script src="gemini.js?v=20261123"></script>
+<script src="romaji.js?v=20261123"></script>
+<script src="chat.js?v=20261123"></script>
+<script src="menu.js?v=20261123"></script>
 </body>
 </html>
