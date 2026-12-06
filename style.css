@@ -684,3 +684,25 @@ body {
 .briefing-speaker.you { color: var(--accent); }
 .briefing-ja { font-size: 1.02rem; }
 .briefing-row .chip { margin-top: 4px; }
+
+/* Voice settings */
+.voice-body { display: flex; flex-direction: column; gap: 12px; }
+.voice-controls { display: flex; gap: 8px; align-items: center; flex: 1; min-width: 0; }
+.voice-controls .pr-select { flex: 1; min-width: 0; }
+.btn-rules-link + .btn-rules-link { margin-top: 8px; }
+.voice-status {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  background: var(--text);
+  color: var(--bg);
+  font-size: 0.85rem;
+  padding: 8px 14px;
+  border-radius: 999px;
+  box-shadow: var(--shadow);
+  z-index: 60;
+  max-width: calc(100% - 32px);
+  text-align: center;
+}
+.voice-status[hidden] { display: none; }

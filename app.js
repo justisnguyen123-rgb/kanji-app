@@ -131,6 +131,7 @@
     learn: document.getElementById('view-learn'),
     practice: document.getElementById('view-practice'),
     menu: document.getElementById('view-menu'),
+    voice: document.getElementById('view-voice'),
   };
 
   function showView(name) {
@@ -184,6 +185,7 @@
   }
 
   document.getElementById('btn-open-rules').addEventListener('click', () => showView('rules'));
+  document.getElementById('btn-open-voice').addEventListener('click', () => Voice.openSettings('home'));
   document.getElementById('btn-rules-back').addEventListener('click', () => showView('home'));
 
   // ---- Card faces ----
@@ -329,18 +331,10 @@
 
   // ---- Speech ----
 
-  const canSpeak = 'speechSynthesis' in window;
   let currentSpeech = '';
 
   function speak(text) {
-    if (!canSpeak || !text) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'ja-JP';
-    utter.rate = 0.85;
-    const voice = window.speechSynthesis.getVoices().find(v => v.lang && v.lang.toLowerCase().startsWith('ja'));
-    if (voice) utter.voice = voice;
-    window.speechSynthesis.speak(utter);
+    Voice.speak(text);
   }
 
   // ---- Learn ----
@@ -405,9 +399,9 @@
     else if (card.kind === 'phrase') renderPhraseBack(card);
     else renderWordBack(card);
 
-    if (canSpeak) window.speechSynthesis.cancel();
+    Voice.stop();
     currentSpeech = card.kind === 'kanji' ? '' : card.kana;
-    listenBtn.hidden = !canSpeak || !currentSpeech;
+    listenBtn.hidden = !Voice.available() || !currentSpeech;
 
     learnProgressEl.textContent = `${learnPos + 1} / ${learnOrder.length}`;
     prevBtn.disabled = learnPos === 0;
@@ -441,7 +435,7 @@
   });
 
   document.getElementById('btn-learn-back').addEventListener('click', () => {
-    if (canSpeak) window.speechSynthesis.cancel();
+    Voice.stop();
     showView('home');
   });
 
@@ -465,7 +459,7 @@
   window.KanjiApp = {
     showView,
     speak,
-    canSpeak,
+    get canSpeak() { return Voice.available(); },
     wordMap,
     today,
     openPractice: () => {},

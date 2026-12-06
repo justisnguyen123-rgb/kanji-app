@@ -144,7 +144,7 @@ RULES
 
   function renderMenu() {
     chat = null;
-    if (App.canSpeak) window.speechSynthesis.cancel();
+    Voice.stop();
     titleEl.textContent = 'Practice with AI';
     bodyEl.replaceChildren();
 
@@ -284,7 +284,13 @@ RULES
     });
     keyRow.append(remove);
 
-    card.append(levelRow, modelRow, keyRow);
+    const voiceRow = el('div', 'pr-row');
+    voiceRow.append(el('span', 'pr-label', 'Listen voice'));
+    const voiceBtn = el('button', 'btn', 'Voice settings');
+    voiceBtn.addEventListener('click', () => Voice.openSettings('practice'));
+    voiceRow.append(voiceBtn);
+
+    card.append(levelRow, modelRow, voiceRow, keyRow);
     return card;
   }
 
