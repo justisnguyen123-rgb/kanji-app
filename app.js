@@ -174,8 +174,8 @@
     const practiceInfo = el('div', 'group-card-info');
     practiceInfo.append(
       el('div', 'group-card-name', 'Practice with AI'),
-      el('div', 'group-card-count', 'role-play conversations'),
-      el('div', 'group-card-desc', 'Order, get a table, pay the bill. The AI plays the staff and corrects your Japanese. Uses your own free Gemini key.'),
+      el('div', 'group-card-count', 'conversation of the day'),
+      el('div', 'group-card-desc', 'Restaurants, hotels, stations, sights and shops. The AI plays the other person and coaches your Japanese. Reply in Japanese, romaji or English. Uses your own free Gemini key.'),
     );
     const practiceBtn = el('button', 'btn btn-learn-inline', 'Open');
     practiceBtn.addEventListener('click', () => window.KanjiApp.openPractice());
@@ -452,11 +452,22 @@
     else if (e.key === ' ') { e.preventDefault(); toggleFlip(); }
   });
 
+  // The local date and a day counter, so daily features (menu, conversation) change at local midnight.
+  function today() {
+    const d = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    return {
+      date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+      dayNumber: Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000),
+    };
+  }
+
   window.KanjiApp = {
     showView,
     speak,
     canSpeak,
     wordMap,
+    today,
     openPractice: () => {},
     openMenu: () => {},
   };

@@ -77,16 +77,8 @@ Items also have price, written exactly as printed, and desc_en, one sentence des
     return node;
   }
 
-  function localDate() {
-    const d = new Date();
-    const pad = n => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  }
-
-  function shopForDate(date, offset = 0) {
-    const [y, m, d] = date.split('-').map(Number);
-    const dayNumber = Math.floor(Date.UTC(y, m - 1, d) / 86400000);
-    return SHOPS[(dayNumber + offset) % SHOPS.length];
+  function shopForToday(offset = 0) {
+    return SHOPS[(App.today().dayNumber + offset) % SHOPS.length];
   }
 
   function seasonFor(date) {
@@ -156,7 +148,7 @@ ${deckWords.join('、')}`;
 
   function open() {
     App.showView('menu');
-    state.date = localDate();
+    state.date = App.today().date;
     state.entry = loadCached(state.date);
     state.error = '';
     render();
@@ -165,7 +157,7 @@ ${deckWords.join('、')}`;
 
   async function load(offset) {
     if (state.loading) return;
-    const shop = shopForDate(state.date, offset);
+    const shop = shopForToday(offset);
     state.loading = true;
     state.error = '';
     render();
@@ -197,7 +189,7 @@ ${deckWords.join('、')}`;
     }
 
     if (state.loading) {
-      const shop = shopForDate(state.date, state.entry ? state.entry.offset + 1 : 0);
+      const shop = shopForToday(state.entry ? state.entry.offset + 1 : 0);
       bodyEl.append(el('div', 'menu-status', `Writing today’s menu from a ${shop.en}… this can take 10 to 30 seconds.`));
       return;
     }

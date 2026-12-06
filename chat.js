@@ -3,7 +3,10 @@
 
   const LEVEL_STORE = 'kc_level';
   const MODE_STORE = 'kc_reply_mode';
-  const ROMAJI_STORE = 'kc_romaji';
+  const INPUT_STORE = 'kc_input_lang';
+  const LEGACY_ROMAJI_STORE = 'kc_romaji';
+
+  const INPUT_LANGS = { ja: '日本語', romaji: 'Romaji', en: 'English' };
 
   const LEVELS = {
     beginner: {
@@ -18,7 +21,7 @@
     },
   };
 
-  const FIRST_TURN = "Begin the scene now with the staff member's first line. There is no learner message yet, so correction.needed must be false.";
+  const FIRST_TURN = 'Begin the scene now with your first line in character, and fill the briefing. There is no learner message yet, so correction.needed must be false.';
   const SUMMARY_PROMPT = 'The practice is over. Ignore the role-play fields and fill the summary schema instead: briefly say how I did, what went well, what to review (with the better Japanese), and the useful new words from this conversation.';
 
   const str = { type: 'STRING' };
@@ -50,6 +53,14 @@
       tiles: { type: 'ARRAY', items: str },
       decoy_tiles: { type: 'ARRAY', items: str },
       scene_finished: { type: 'BOOLEAN' },
+      briefing: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: { ja: str, kana: str, en: str, speaker: { type: 'STRING', enum: ['staff', 'you'] } },
+          required: ['ja', 'kana', 'en', 'speaker'],
+        },
+      },
     },
     required: ['reply_ja', 'reply_kana', 'reply_en', 'correction', 'choices', 'tiles', 'decoy_tiles'],
   };
@@ -99,18 +110,21 @@
       const card = App.wordMap[w];
       return card ? `${w} (${card.kana}) = ${card.meaning}` : w;
     }).join('\n');
+    const vocabBlock = vocab
+      ? `\nTARGET VOCABULARY the learner is studying. Use some of it naturally when it fits; never list it:\n${vocab}\n`
+      : '';
+    const focusBlock = scenario.focus
+      ? `\nKEY EXPRESSIONS typical of this situation. Work several of them in naturally:\n${scenario.focus}\n`
+      : '';
 
-    return `You are a role-play partner helping an English-speaking learner practise spoken Japanese for eating out in Japan.
+    return `You are a role-play partner helping an English-speaking learner get used to the everyday conversations a traveller has in Japan.
 
 SCENE: ${scenario.setting}
 LEARNER'S GOAL: ${scenario.goal}
-YOUR ROLE: the restaurant staff member. Stay in character and speak natural, polite Japanese suited to restaurant staff (です/ます, standard shop phrases).
+YOUR ROLE: ${scenario.role}. Stay in character and speak the natural, polite Japanese that this person really uses with customers or visitors in Japan, including the standard set phrases of the situation.
 
 LEVEL: ${level.prompt}
-
-TARGET VOCABULARY the learner is studying. Use some of it naturally when it fits; never list it:
-${vocab}
-
+${vocabBlock}${focusBlock}
 RULES
 - Keep each of your lines to ${level.lines}. Ask only one thing at a time.
 - reply_ja: normal Japanese with kanji where natural. reply_kana: the complete reading in kana only (no kanji, no romaji). reply_en: a natural English translation.
@@ -120,8 +134,9 @@ RULES
 - choices: exactly 3 things the learner could say next in reply to your line, suited to their level. Exactly one has natural=true: a natural, correct reply. The other two each contain one typical learner mistake (wrong particle, wrong counter or reading, wrong politeness level, or an answer that does not fit the question), with natural=false and issue_en explaining that mistake in one short sentence. Leave issue_en empty for the natural one. ja uses kanji where natural; kana is its full reading; en is the English meaning.
 - tiles: the natural choice's ja split into 3 to 7 chunks in the correct order, with particles as their own chunks (for example 「生ビール」「を」「二杯」「お願いします」). Joining the tiles must give exactly the natural choice's ja without the final 。. decoy_tiles: 2 plausible wrong chunks, such as a wrong particle or a wrong counter.
 - scene_finished: true only when the learner's goal is complete and you have given a natural closing line.
-- If the learner asks in English how to say something, put the Japanese in the correction fields (needed true) and reply as staff waiting patiently.
-- Never break character except through the correction and choices fields.
+- The learner may reply in English or romaji when they cannot type Japanese. Treat it as what they meant to say: answer in character in Japanese and carry the conversation forward as if they had said it in Japanese. Set correction.needed to true and put how to say it in natural Japanese in better_ja and better_kana, with explanation_en as one short tip (leave it empty if there is nothing to add).
+- briefing: only in your very first turn, give 5 to 7 key phrases typical of this situation, mixing what the ${scenario.role} says (speaker "staff") and what the learner will need to say (speaker "you"), each with ja, kana and en. In every later turn, return an empty briefing array.
+- Never break character except through the correction, choices and briefing fields.
 - When the learner says the practice is over, ignore the role-play fields and fill the summary schema instead.`;
   }
 
@@ -138,19 +153,52 @@ RULES
       return;
     }
 
-    bodyEl.append(settingsCard());
-    bodyEl.append(el('h2', 'pr-heading', 'Choose a scenario'));
-    const list = el('div', 'group-list');
-    SCENARIOS.forEach(scenario => {
-      const card = el('div', 'group-card');
-      const info = el('div', 'group-card-info');
-      info.append(el('div', 'group-card-name', scenario.title), el('div', 'group-card-desc', scenario.blurb));
-      const start = el('button', 'btn btn-learn-inline', 'Start');
-      start.addEventListener('click', () => startScenario(scenario));
-      card.append(info, start);
-      list.append(card);
+    bodyEl.append(dailyCard(), settingsCard());
+
+    SCENARIO_CATEGORIES.forEach(category => {
+      const inCategory = SCENARIOS.filter(s => s.category === category.id);
+      if (!inCategory.length) return;
+      bodyEl.append(el('h2', 'pr-heading', category.name));
+      const list = el('div', 'group-list');
+      inCategory.forEach(scenario => {
+        const card = el('div', 'group-card');
+        const info = el('div', 'group-card-info');
+        info.append(el('div', 'group-card-name', scenario.title), el('div', 'group-card-desc', scenario.blurb));
+        const start = el('button', 'btn btn-learn-inline', 'Start');
+        start.addEventListener('click', () => startScenario(scenario));
+        card.append(info, start);
+        list.append(card);
+      });
+      bodyEl.append(list);
     });
-    bodyEl.append(list);
+  }
+
+  // Conversation of the Day: the scenario list order is the rotation. "Another" steps through it for today.
+  let dailyOffset = 0;
+
+  function scenarioForToday() {
+    return SCENARIOS[(App.today().dayNumber + dailyOffset) % SCENARIOS.length];
+  }
+
+  function dailyCard() {
+    const scenario = scenarioForToday();
+    const category = SCENARIO_CATEGORIES.find(c => c.id === scenario.category);
+
+    const card = el('div', 'pr-card daily-card');
+    card.append(
+      el('div', 'daily-label', `Conversation of the Day · ${category ? category.name : ''}`),
+      el('div', 'daily-title', scenario.title),
+      el('div', 'group-card-desc', scenario.goal),
+    );
+
+    const row = el('div', 'tile-controls');
+    const start = el('button', 'btn btn-primary', 'Start');
+    start.addEventListener('click', () => startScenario(scenario));
+    const another = el('button', 'btn', 'Another situation');
+    another.addEventListener('click', () => { dailyOffset += 1; renderMenu(); });
+    row.append(start, another);
+    card.append(row);
+    return card;
   }
 
   function setupCard() {
@@ -254,6 +302,7 @@ RULES
       busy: false,
       lastTurn: null,
       draft: '',
+      briefed: false,
       ended: false,
     };
     renderChat();
@@ -459,16 +508,36 @@ RULES
     }
   }
 
+  function inputLang() {
+    const saved = load(INPUT_STORE, '');
+    if (INPUT_LANGS[saved]) return saved;
+    return load(LEGACY_ROMAJI_STORE, '1') === '0' ? 'ja' : 'romaji';
+  }
+
+  const PLACEHOLDERS = {
+    ja: '日本語で話してみましょう',
+    romaji: 'Type romaji: sumimasen',
+    en: 'Type in English: Two people, please',
+  };
+
   function renderType() {
-    const romajiOn = load(ROMAJI_STORE, '1') === '1';
+    const lang = inputLang();
+    const romajiOn = lang === 'romaji';
+
+    const langSeg = el('div', 'pr-seg lang-seg');
+    Object.entries(INPUT_LANGS).forEach(([key, label]) => {
+      const btn = el('button', `btn btn-small pr-seg-btn${key === lang ? ' active' : ''}`, label);
+      btn.addEventListener('click', () => { save(INPUT_STORE, key); renderComposer(); });
+      langSeg.append(btn);
+    });
 
     const input = el('textarea', 'chat-textarea');
     input.rows = 1;
     input.value = chat.draft;
     input.disabled = chat.busy;
-    input.placeholder = romajiOn ? 'Type romaji: sumimasen' : '日本語で話してみましょう';
-    input.autocapitalize = 'off';
-    input.spellcheck = false;
+    input.placeholder = PLACEHOLDERS[lang];
+    input.autocapitalize = lang === 'en' ? 'sentences' : 'off';
+    input.spellcheck = lang === 'en';
     input.setAttribute('enterkeyhint', 'send');
 
     const preview = el('div', 'romaji-preview');
@@ -484,13 +553,6 @@ RULES
     });
     updatePreview();
 
-    const toggle = el('label', 'romaji-toggle');
-    const box = el('input');
-    box.type = 'checkbox';
-    box.checked = romajiOn;
-    box.addEventListener('change', () => { save(ROMAJI_STORE, box.checked ? '1' : '0'); renderComposer(); });
-    toggle.append(box, ' Romaji → kana');
-
     const row = el('div', 'chat-input');
     row.append(input);
     if (SR) {
@@ -504,16 +566,18 @@ RULES
     send.addEventListener('click', submit);
     row.append(send);
 
-    chat.composer.append(toggle, row, preview);
+    chat.composer.append(langSeg, row, preview);
     if (romajiOn) chat.composer.append(el('div', 'romaji-help', 'Particles: ha → は, wo → を, he → へ. CAPITALS → katakana (BI-RU → ビール). n\' or nn → ん.'));
+    if (lang === 'en') chat.composer.append(el('div', 'romaji-help', 'The staff will carry on as if you said it in Japanese, and show you how to say it.'));
   }
 
   function scrollDown() {
     chat.log.scrollTop = chat.log.scrollHeight;
   }
 
-  function addUser(text) {
+  function addUser(text, lang) {
     const bubble = el('div', 'bubble user');
+    bubble.dataset.lang = lang;
     bubble.append(el('div', 'bubble-text', text));
     chat.log.append(bubble);
     scrollDown();
@@ -557,7 +621,8 @@ RULES
     if (correction && correction.needed) {
       box.classList.add('needs-fix');
       const better = el('div', 'feedback-better');
-      better.append(el('b', null, 'Better: '), correction.better_ja || '');
+      const label = userBubble.dataset.lang === 'en' ? 'In Japanese: ' : 'Better: ';
+      better.append(el('b', null, label), correction.better_ja || '');
       box.append(better);
       if (correction.better_kana) box.append(el('div', 'feedback-kana', correction.better_kana));
       if (correction.explanation_en) box.append(el('div', 'feedback-why', correction.explanation_en));
@@ -589,10 +654,34 @@ RULES
     return typing;
   }
 
-  async function sendTurn(text, hidden) {
+  function addBriefing(phrases) {
+    const card = el('details', 'bubble briefing');
+    card.open = true;
+    card.append(el('summary', null, 'Key phrases for this situation'));
+    phrases.forEach(p => {
+      const row = el('div', 'briefing-row');
+      const top = el('div', 'briefing-top');
+      top.append(
+        el('span', `briefing-speaker ${p.speaker === 'you' ? 'you' : 'staff'}`, p.speaker === 'you' ? 'You' : 'Staff'),
+        el('span', 'briefing-ja', p.ja),
+      );
+      const reveal = el('div', 'reveal', `${p.kana} · ${p.en}`);
+      reveal.hidden = true;
+      top.addEventListener('click', () => { reveal.hidden = !reveal.hidden; });
+      row.append(top, reveal);
+      const speakBtn = listenButton(p.kana);
+      if (speakBtn) row.append(speakBtn);
+      card.append(row);
+    });
+    card.append(el('div', 'romaji-help', 'Tap a phrase for its reading and meaning.'));
+    chat.log.append(card);
+    scrollDown();
+  }
+
+  async function sendTurn(text, hidden, lang = 'ja', draft = text) {
     if (chat.busy) return;
     setBusy(true);
-    const userBubble = hidden ? null : addUser(text);
+    const userBubble = hidden ? null : addUser(text, lang);
     chat.history.push({ role: 'user', text });
     const typing = addTyping();
 
@@ -602,6 +691,10 @@ RULES
       chat.history.push({ role: 'model', text: raw });
       typing.remove();
       if (userBubble) addFeedback(userBubble, turn.correction);
+      if (Array.isArray(turn.briefing) && turn.briefing.length && !chat.briefed) {
+        chat.briefed = true;
+        addBriefing(turn.briefing.filter(p => p && p.ja));
+      }
       addStaff(turn);
       chat.lastTurn = turn;
       if (turn.scene_finished) addNotice('Scene complete. Tap "Finish" for your review, or keep chatting.');
@@ -610,7 +703,7 @@ RULES
       chat.history.pop();
       if (userBubble) {
         userBubble.remove();
-        if (currentMode() === 'type') chat.draft = text;
+        if (currentMode() === 'type') chat.draft = draft;
       }
       const message = err instanceof Gemini.Error ? err.message : 'Something went wrong. Try again.';
       addNotice(message, hidden ? () => sendTurn(text, true) : null);
@@ -621,11 +714,12 @@ RULES
 
   function submit() {
     if (!chat || chat.busy || chat.ended) return;
-    const romajiOn = load(ROMAJI_STORE, '1') === '1';
-    const text = (romajiOn ? romajiToKana(chat.draft) : chat.draft).trim();
+    const lang = inputLang();
+    const draft = chat.draft;
+    const text = (lang === 'romaji' ? romajiToKana(draft) : draft).trim();
     if (!text) return;
     chat.draft = '';
-    sendTurn(text, false);
+    sendTurn(text, false, lang, draft);
   }
 
   function showHint() {

@@ -660,3 +660,27 @@ body {
 .sheet-price { color: var(--text-muted); font-weight: 400; }
 .sheet .pattern-tag, .sheet .chip { align-self: flex-start; }
 .sheet-deck { font-size: 0.8rem; color: #2f8a5b; font-weight: 600; }
+
+/* Conversation of the Day */
+.daily-card { border-color: var(--accent); margin-bottom: 12px; }
+.daily-label { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent); }
+.daily-title { font-size: 1.25rem; font-weight: 700; }
+.lang-seg { align-self: flex-start; }
+
+.bubble.briefing { align-self: stretch; max-width: 100%; background: var(--tag-bg); }
+.bubble.briefing summary { cursor: pointer; font-weight: 700; font-size: 0.9rem; }
+.briefing-row { border-top: 1px solid var(--border); padding: 7px 0; }
+.briefing-top { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
+.briefing-speaker {
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  flex-shrink: 0;
+}
+.briefing-speaker.staff { color: #b87a1f; }
+.briefing-speaker.you { color: var(--accent); }
+.briefing-ja { font-size: 1.02rem; }
+.briefing-row .chip { margin-top: 4px; }
