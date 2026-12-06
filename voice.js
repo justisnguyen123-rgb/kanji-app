@@ -15,10 +15,13 @@ window.Voice = (() => {
   const CACHE_LIMIT = 150;
 
   const hasSynth = 'speechSynthesis' in window;
-  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  const hasAudio = typeof Audio !== 'undefined' && typeof Blob !== 'undefined';
 
-  let audioCtx = null;
-  let currentSource = null;
+  // One shared <audio> element. Unlike Web Audio, an audio element still plays when an iPhone's
+  // silent switch is on, and once it has played inside a tap iOS lets it play again later.
+  const player = hasAudio ? new Audio() : null;
+  let playerUnlocked = false;
+  let speechPrimed = false;
   let requestId = 0;
   const clips = new Map();
 
@@ -37,7 +40,7 @@ window.Voice = (() => {
   }
 
   const naturalEnabled = () => read(NATURAL_STORE, '1') === '1';
-  const naturalReady = () => naturalEnabled() && !!AudioCtx && !!Gemini.getKey();
+  const naturalReady = () => naturalEnabled() && hasAudio && !!Gemini.getKey();
   const geminiVoice = () => {
     const saved = read(GEMINI_VOICE_STORE, GEMINI_VOICES[0]);
     return GEMINI_VOICES.includes(saved) ? saved : GEMINI_VOICES[0];
@@ -64,6 +67,42 @@ window.Voice = (() => {
     if (statusEl) statusEl.hidden = true;
   }
 
+  // ---- WAV helpers ----
+
+  function base64ToBytes(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
+  // The API returns WAV by default; raw 16-bit PCM (24 kHz mono) gets a WAV header added.
+  function asWav(bytes) {
+    const isRiff = bytes.length > 4 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46;
+    if (isRiff) return bytes;
+    const header = new DataView(new ArrayBuffer(44));
+    const write4 = (offset, s) => { for (let i = 0; i < 4; i++) header.setUint8(offset + i, s.charCodeAt(i)); };
+    write4(0, 'RIFF');
+    header.setUint32(4, 36 + bytes.length, true);
+    write4(8, 'WAVE');
+    write4(12, 'fmt ');
+    header.setUint32(16, 16, true);
+    header.setUint16(20, 1, true);
+    header.setUint16(22, 1, true);
+    header.setUint32(24, 24000, true);
+    header.setUint32(28, 48000, true);
+    header.setUint16(32, 2, true);
+    header.setUint16(34, 16, true);
+    write4(36, 'data');
+    header.setUint32(40, bytes.length, true);
+    const out = new Uint8Array(44 + bytes.length);
+    out.set(new Uint8Array(header.buffer), 0);
+    out.set(bytes, 44);
+    return out;
+  }
+
+  const SILENT_URL = hasAudio ? URL.createObjectURL(new Blob([asWav(new Uint8Array(4800))], { type: 'audio/wav' })) : '';
+
   // ---- device voice ----
 
   function voiceScore(v) {
@@ -87,8 +126,11 @@ window.Voice = (() => {
     return list.find(v => v.voiceURI === saved) || list[0] || null;
   }
 
-  function speakDevice(text) {
-    if (!hasSynth) return;
+  function speakDevice(text, report = () => {}) {
+    if (!hasSynth) {
+      report('This browser has no built-in speech.');
+      return;
+    }
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = 'ja-JP';
@@ -96,48 +138,35 @@ window.Voice = (() => {
     utter.volume = 1;
     const voice = deviceVoice();
     if (voice) utter.voice = voice;
+    let started = false;
+    utter.onstart = () => { started = true; report(`Speaking with ${voice ? voice.name : 'the default voice'}…`); };
+    utter.onend = () => report('Finished. If you heard nothing, check the volume and silent switch.');
+    utter.onerror = e => report(`The phone voice failed (${e.error || 'unknown error'}).`);
+    setTimeout(() => {
+      if (!started) report('The phone voice did not start. Check that a Japanese voice is installed (see the tip below).');
+    }, 2500);
     window.speechSynthesis.speak(utter);
   }
 
   // ---- natural voice (Gemini TTS) ----
 
-  // Must run synchronously inside the tap so iOS lets audio play once the clip arrives.
-  function unlockAudio() {
-    if (!audioCtx) audioCtx = new AudioCtx();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
-    return audioCtx;
-  }
-
-  function base64ToBytes(b64) {
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return bytes;
-  }
-
-  // The API returns WAV by default; if it ever sends raw 16-bit PCM, give it a WAV header (24 kHz mono).
-  function asWav(bytes) {
-    const isRiff = bytes.length > 4 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46;
-    if (isRiff) return bytes.buffer;
-    const header = new DataView(new ArrayBuffer(44));
-    const write4 = (offset, s) => { for (let i = 0; i < 4; i++) header.setUint8(offset + i, s.charCodeAt(i)); };
-    write4(0, 'RIFF');
-    header.setUint32(4, 36 + bytes.length, true);
-    write4(8, 'WAVE');
-    write4(12, 'fmt ');
-    header.setUint32(16, 16, true);
-    header.setUint16(20, 1, true);
-    header.setUint16(22, 1, true);
-    header.setUint32(24, 24000, true);
-    header.setUint32(28, 48000, true);
-    header.setUint16(32, 2, true);
-    header.setUint16(34, 16, true);
-    write4(36, 'data');
-    header.setUint32(40, bytes.length, true);
-    const out = new Uint8Array(44 + bytes.length);
-    out.set(new Uint8Array(header.buffer), 0);
-    out.set(bytes, 44);
-    return out.buffer;
+  // Runs synchronously inside the tap, so iOS allows playback and speech once the clip arrives.
+  function unlockInGesture() {
+    if (navigator.audioSession) {
+      try { navigator.audioSession.type = 'playback'; } catch (e) { /* not supported */ }
+    }
+    if (player && !playerUnlocked) {
+      playerUnlocked = true;
+      player.src = SILENT_URL;
+      const attempt = player.play();
+      if (attempt) attempt.catch(() => { playerUnlocked = false; });
+    }
+    if (hasSynth && !speechPrimed) {
+      speechPrimed = true;
+      const primer = new SpeechSynthesisUtterance(' ');
+      primer.volume = 0;
+      window.speechSynthesis.speak(primer);
+    }
   }
 
   async function fetchClip(text, voice, style) {
@@ -157,68 +186,76 @@ window.Voice = (() => {
         }),
       });
     } catch (e) {
-      throw Object.assign(new Error('network'), { status: 0 });
+      throw Object.assign(new Error('Network error'), { status: 0 });
     }
     let data = null;
     try { data = await res.json(); } catch (e) { /* non-JSON body */ }
+    // This endpoint can wrap its JSON (errors included) in a one-element array.
+    if (Array.isArray(data)) data = data[0];
     if (!res.ok) {
-      const detail = data && data.error && data.error.message ? data.error.message : '';
-      throw Object.assign(new Error(detail || `HTTP ${res.status}`), { status: res.status });
+      const detail = data && data.error && data.error.message ? String(data.error.message).slice(0, 200) : '';
+      throw Object.assign(new Error(detail || 'no details'), { status: res.status });
     }
     let b64 = null;
     ((data && data.steps) || [])
       .filter(step => step.type === 'model_output')
       .forEach(step => (step.content || []).forEach(c => { if (c.type === 'audio' && c.data) b64 = c.data; }));
-    if (!b64) throw Object.assign(new Error('No audio in the reply'), { status: 0 });
-    return asWav(base64ToBytes(b64));
+    if (!b64) throw Object.assign(new Error('Google replied, but with no audio in it'), { status: 0 });
+    const wav = asWav(base64ToBytes(b64));
+    return URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }));
   }
 
-  function decode(ctx, buffer) {
-    return new Promise((resolve, reject) => ctx.decodeAudioData(buffer, resolve, reject));
-  }
-
-  function play(ctx, audioBuffer) {
-    stopSource();
-    const source = ctx.createBufferSource();
-    source.buffer = audioBuffer;
-    source.connect(ctx.destination);
-    source.start(0);
-    currentSource = source;
-  }
-
-  function stopSource() {
-    if (currentSource) {
-      try { currentSource.stop(); } catch (e) { /* already stopped */ }
-      currentSource = null;
+  function playUrl(url, report) {
+    player.pause();
+    player.src = url;
+    player.currentTime = 0;
+    player.onplaying = () => report('Playing…');
+    player.onended = () => report('Finished. If you heard nothing, check the volume and silent switch.');
+    player.onerror = () => report('This browser could not play the audio file.');
+    const attempt = player.play();
+    if (attempt) {
+      attempt.catch(err => report(`Playback was blocked (${err.name}). Tap again; the clip is saved, so it plays straight away.`));
     }
   }
 
-  function speakNatural(text) {
-    const ctx = unlockAudio();
+  function describeError(err) {
+    if (err.status === 429) return 'Google’s free voice limit is used up for now (HTTP 429).';
+    if (err.status) return `Google error (HTTP ${err.status}): ${err.message}`;
+    return err.message;
+  }
+
+  function speakNatural(text, report) {
+    unlockInGesture();
     const key = `${geminiVoice()}|${pace()}|${text}`;
     const token = ++requestId;
 
     if (clips.has(key)) {
-      play(ctx, clips.get(key));
+      playUrl(clips.get(key), report || (() => {}));
       return;
     }
 
-    const loadingTimer = setTimeout(() => { if (token === requestId) showStatus('Loading voice…'); }, 250);
+    if (report) report('Asking Gemini for the voice…');
+    const loadingTimer = setTimeout(() => { if (token === requestId && !report) showStatus('Loading voice…'); }, 250);
     fetchClip(text, geminiVoice(), PACES[pace()].style)
-      .then(buffer => decode(ctx, buffer))
-      .then(audioBuffer => {
-        clips.set(key, audioBuffer);
-        if (clips.size > CACHE_LIMIT) clips.delete(clips.keys().next().value);
+      .then(url => {
+        clips.set(key, url);
+        if (clips.size > CACHE_LIMIT) {
+          const oldest = clips.keys().next().value;
+          URL.revokeObjectURL(clips.get(oldest));
+          clips.delete(oldest);
+        }
         if (token !== requestId) return;
         hideStatus();
-        play(ctx, audioBuffer);
+        if (report) report('Got the audio. Starting playback…');
+        playUrl(url, report || (() => {}));
       })
       .catch(err => {
         if (token !== requestId) return;
-        const why = err.status === 429
-          ? 'Natural voice limit reached for now, so using the phone voice.'
-          : 'Natural voice unavailable, so using the phone voice.';
-        showStatus(why, 3500);
+        if (report) {
+          report(`${describeError(err)} The phone voice will be used instead.`);
+          return;
+        }
+        showStatus(`${describeError(err)} Using the phone voice.`, 5000);
         speakDevice(text);
       })
       .finally(() => clearTimeout(loadingTimer));
@@ -228,7 +265,7 @@ window.Voice = (() => {
 
   function stop() {
     requestId++;
-    stopSource();
+    if (player) player.pause();
     if (hasSynth) window.speechSynthesis.cancel();
   }
 
@@ -266,13 +303,18 @@ window.Voice = (() => {
     return row;
   }
 
+  function diagLine() {
+    const line = el('div', 'voice-diag');
+    return { line, report: msg => { line.textContent = msg; } };
+  }
+
   function renderSettings() {
     const body = document.getElementById('voice-body');
     body.replaceChildren();
 
     const natural = el('div', 'pr-card');
     natural.append(el('h2', 'pr-heading', 'Natural voice'));
-    if (!AudioCtx) {
+    if (!hasAudio) {
       natural.append(el('p', 'pr-fine', 'This browser cannot play the natural voice.'));
     } else if (!Gemini.getKey()) {
       natural.append(el('p', 'pr-fine', 'A human-sounding voice from Gemini. Add your Gemini key in Practice with AI to use it.'));
@@ -294,12 +336,13 @@ window.Voice = (() => {
         select.append(opt);
       });
       select.addEventListener('change', () => write(GEMINI_VOICE_STORE, select.value));
+      const diag = diagLine();
       const test = el('button', 'btn btn-small', 'Test');
-      test.addEventListener('click', () => { stop(); speakNatural(TEST_PHRASE); });
+      test.addEventListener('click', () => { stop(); speakNatural(TEST_PHRASE, diag.report); });
       controls.append(select, test);
       row.append(controls);
-      natural.append(row);
-      natural.append(el('p', 'pr-fine', 'Uses your free Gemini key. Each phrase is fetched once and then replayed for free until you close the app. If Google’s limit is reached, it switches to the phone voice automatically.'));
+      natural.append(row, diag.line);
+      natural.append(el('p', 'pr-fine', 'Uses your free Gemini key. Each phrase is fetched once and then replayed for free until you close the app. If it fails or Google’s limit is reached, Listen switches to the phone voice.'));
     }
 
     const speed = el('div', 'pr-card');
@@ -324,13 +367,14 @@ window.Voice = (() => {
         select.append(opt);
       });
       select.addEventListener('change', () => write(DEVICE_VOICE_STORE, select.value));
+      const diag = diagLine();
       const test = el('button', 'btn btn-small', 'Test');
-      test.addEventListener('click', () => { stop(); speakDevice(TEST_PHRASE); });
+      test.addEventListener('click', () => { stop(); speakDevice(TEST_PHRASE, diag.report); });
       controls.append(select, test);
       row.append(controls);
-      device.append(row);
+      device.append(row, diag.line);
     }
-    device.append(el('p', 'pr-fine', 'For a clearer phone voice: on iPhone, go to Settings → Accessibility → Spoken Content → Voices → Japanese and download an Enhanced or Premium voice. On Android, update “Speech Services by Google” and download its Japanese voice. Also check your media volume is up and silent mode is off.'));
+    device.append(el('p', 'pr-fine', 'For a clearer phone voice: on iPhone, go to Settings → Accessibility → Spoken Content → Voices → Japanese and download an Enhanced or Premium voice. On Android, update “Speech Services by Google” and download its Japanese voice. Also check your media volume is up.'));
 
     body.append(natural, speed, device);
   }
