@@ -759,7 +759,8 @@
   function bfs(sx, sy, tx, ty, passable) {
     if (sx === tx && sy === ty) return [];
     const prev = new Map();
-    const key = (x, y) => y * C.W + x;
+    const MW = world.w;
+    const key = (x, y) => y * MW + x;
     const q = [[sx, sy]];
     prev.set(key(sx, sy), null);
     while (q.length) {
@@ -774,7 +775,7 @@
           const path = [];
           let cur = k;
           while (cur !== key(sx, sy)) {
-            path.unshift([cur % C.W, Math.floor(cur / C.W)]);
+            path.unshift([cur % MW, Math.floor(cur / MW)]);
             cur = prev.get(cur);
           }
           return path;
@@ -788,10 +789,10 @@
   const tileOf = (px, py) => [Math.floor(px / T), Math.floor((py - 3) / T)];
 
   function nearestWalkable(tx, ty) {
-    if (!isSolidTile(tx, ty)) return [tx, ty];
+    if (!world.isSolid(tx, ty)) return [tx, ty];
     for (let r = 1; r < 4; r++) {
       for (const [dx, dy] of [[0, r], [0, -r], [r, 0], [-r, 0], [r, r], [-r, r], [r, -r], [-r, -r]]) {
-        if (!isSolidTile(tx + dx, ty + dy)) return [tx + dx, ty + dy];
+        if (!world.isSolid(tx + dx, ty + dy)) return [tx + dx, ty + dy];
       }
     }
     return null;
@@ -801,7 +802,7 @@
     const target = nearestWalkable(tx, ty);
     if (!target) return;
     const [sx, sy] = tileOf(player.x, player.y);
-    const path = bfs(sx, sy, target[0], target[1], (x, y) => !isSolidTile(x, y));
+    const path = bfs(sx, sy, target[0], target[1], (x, y) => !world.isSolid(x, y));
     if (!path) { toast('You can’t get there from here.'); return; }
     player.path = path;
     player.pending = pending;
@@ -848,9 +849,9 @@
   function nearestInteractable() {
     let best = null;
     let bestD = 20;
-    const all = [...interactables.filter(i => !i.when || i.when()), ...npcInteractables()];
+    const all = [...world.statics().filter(i => !i.when || i.when()), ...world.npcs()];
     all.forEach(it => {
-      const d = Math.hypot(it.x - player.x, it.y - (player.y - 4));
+      const d = Math.hypot(it.x - player.x, it.y - (player.y - 4)) - ((it.reach || 20) - 20) + (it.kind === 'door' ? 10 : 0);
       if (d < bestD) { bestD = d; best = it; }
     });
     return best;
@@ -861,7 +862,7 @@
     player.pending = null;
     if (!it) return;
     const d = Math.hypot(it.x - player.x, it.y - (player.y - 4));
-    if (d < 26) {
+    if (d < Math.max(26, it.reach || 0)) {
       if (it.npc) facePlayer(it.npc);
       it.act();
     }
@@ -896,6 +897,91 @@
     if (window.Voice && Voice.available()) Voice.speak(line.kana);
   }
 
+  // ---------- the outdoor world ----------
+
+  const outdoor = {
+    kind: 'outdoor',
+    w: C.W,
+    h: C.H,
+    wpx: WPX,
+    hpx: HPX,
+    base,
+    bg: '#4a8dbd',
+    signs: SIGNS,
+    isSolid: isSolidTile,
+    statics: () => interactables,
+    npcs: npcInteractables,
+    people: () => [...walkers, ...encounters],
+    update(dt) {
+      walkers.forEach(wk => {
+        if (wk.lineTime > 0) wk.lineTime -= dt;
+        if (wk.path && wk.path.length) {
+          followPath(wk, 30, dt);
+          wk.anim += dt;
+          wk.frame = 1 + (Math.floor(wk.anim * 6) % 2);
+          return;
+        }
+        wk.frame = 0;
+        wk.wait -= dt;
+        if (wk.wait > 0) return;
+        wk.wait = 1 + Math.random() * 4;
+        const [sx, sy] = tileOf(wk.x, wk.y);
+        const tx = sx + Math.round((Math.random() - 0.5) * 12);
+        const ty = sy + Math.round((Math.random() - 0.5) * 6);
+        if (!walkerTile(tx, ty)) return;
+        const path = bfs(sx, sy, tx, ty, walkerTile);
+        if (path && path.length < 20) wk.path = path;
+      });
+      encounters.forEach(e => { if (e.lineTime > 0) e.lineTime -= dt; });
+
+      updateCars(dt);
+      updateTrain(dt);
+
+    },
+    drawWorld(ctx) {
+      drawTrain(ctx);
+      cars.forEach(car => drawCar(ctx, car));
+
+      // Depth-sorted sprites: trees, props and people by their base line.
+      const items = [];
+      C.TREES.forEach(([x, y]) => items.push({ y: y * T + 15, draw: () => drawTree(ctx, x, y) }));
+      C.PROPS.filter(p => p.type !== 'bikes').forEach(p => items.push({ y: p.y * T + 14 + (p.type === 'chimney' ? -40 : 0), draw: () => drawProp(ctx, p) }));
+      items.push({ y: 27 * T + 15, draw: () => drawGate(ctx) });
+      walkers.forEach(wk => items.push({ y: wk.y, draw: () => drawPerson(ctx, wk.x, wk.y, wk.dir, wk.frame, wk.look) }));
+      encounters.forEach(e => items.push({ y: e.py, draw: () => drawPerson(ctx, e.px, e.py, e.dir, 0, e.look) }));
+      items.push({ y: player.y, draw: () => drawPerson(ctx, player.x, player.y, player.dir, player.frame, PLAYER_LOOK) });
+      items.sort((a, b) => a.y - b.y).forEach(i => i.draw());
+
+      // Utility poles and wires sit above everything: a very Japanese skyline.
+      C.POLES.forEach(([x, y]) => drawPoleTop(ctx, x, y));
+      ctx.strokeStyle = 'rgba(40,40,40,0.55)';
+      ctx.lineWidth = 0.6;
+      [[0, 4], [6, 9]].forEach(([a, b]) => {
+        ctx.beginPath();
+        for (let i = a; i < b; i++) {
+          const [x1, y1] = C.POLES[i];
+          const [x2, y2] = C.POLES[i + 1];
+          ctx.moveTo(x1 * T + 8, y1 * T - 22);
+          ctx.quadraticCurveTo((x1 + x2) / 2 * T + 8, y1 * T - 16, x2 * T + 8, y2 * T - 22);
+        }
+        ctx.stroke();
+      });
+
+      // Speech marks over people.
+      encounters.forEach(e => {
+        if (!state.day.met.includes(e.id)) {
+          const bob = Math.sin(performance.now() / 250) * 1.5;
+          rect(ctx, e.px - 4, e.py - 33 + bob, 8, 10, '#ffffff');
+          rect(ctx, e.px - 4, e.py - 33 + bob, 8, 1, '#b8452f');
+          rect(ctx, e.px - 1, e.py - 31 + bob, 2, 4, '#b8452f');
+          rect(ctx, e.px - 1, e.py - 26 + bob, 2, 2, '#b8452f');
+        }
+      });
+
+    },
+  };
+  let world = outdoor;
+
   // ---------- canvas, input and loop ----------
 
   const canvas = document.getElementById('city');
@@ -914,15 +1000,22 @@
     canvas.height = Math.round(viewH * dpr);
     canvas.style.width = `${viewW}px`;
     canvas.style.height = `${viewH}px`;
-    zoom = Math.max(2, Math.min(4, Math.round(Math.min(viewW, viewH) / (12.5 * T))));
+    computeZoom();
+  }
+  function computeZoom() {
+    if (world.kind === 'interior') {
+      zoom = Math.max(2, Math.min(4, Math.round(Math.min(viewW, viewH) / (8 * T))));
+    } else {
+      zoom = Math.max(2, Math.min(4, Math.round(Math.min(viewW, viewH) / (12.5 * T))));
+    }
   }
   window.addEventListener('resize', resize);
 
   const keys = new Set();
-  const overlayOpen = () => !sceneEl.hidden || !sheetEl.hidden;
+  const overlayOpen = () => !sceneEl.hidden || !sheetEl.hidden || !talkEl.hidden;
   window.addEventListener('keydown', e => {
     if (overlayOpen()) {
-      if (e.key === 'Escape') { if (!sheetEl.hidden) closeSheet(); else leaveScene(); }
+      if (e.key === 'Escape') { if (!sheetEl.hidden) closeSheet(); else if (!talkEl.hidden) closeTalk(); else leaveScene(); }
       return;
     }
     const k = e.key.toLowerCase();
@@ -946,7 +1039,7 @@
   const knobEl = joyEl.querySelector('.joy-knob');
 
   canvas.addEventListener('pointerdown', e => {
-    if (joy.id !== null) return;
+    if (joy.id !== null || overlayOpen()) return;
     joy.id = e.pointerId;
     joy.sx = e.clientX;
     joy.sy = e.clientY;
@@ -998,20 +1091,21 @@
     const p = screenToWorld(sx, sy);
     const inBox = (b, pad = 0) => p.x >= b.x - pad && p.x <= b.x + b.w + pad && p.y >= b.y - pad && p.y <= b.y + b.h + pad;
 
-    const sign = SIGNS.find(s => inBox(s.box, 2));
+    const sign = world.signs.find(s => inBox(s.box, 2));
     if (sign) { openSign(sign); return; }
 
-    const npc = npcInteractables().find(it => Math.abs(it.x - p.x) < 9 && p.y < it.y + 6 && p.y > it.y - 22);
+    const npc = world.npcs().find(it => Math.abs((it.sx ?? it.x) - p.x) < 9 && p.y < (it.sy ?? it.y) + 6 && p.y > (it.sy ?? it.y) - 22);
     if (npc) {
-      const near = Math.hypot(npc.x - player.x, npc.y - (player.y - 4)) < 26;
+      const near = Math.hypot(npc.x - player.x, npc.y - (player.y - 4)) < Math.max(26, npc.reach || 0);
       if (near) { facePlayer(npc.npc); npc.act(); return; }
+      if (npc.tile) { walkTo(npc.tile[0], npc.tile[1], npc); return; }
       const [tx, ty] = tileOf(npc.x, npc.y + 4);
-      const spot = [[0, 1], [1, 0], [-1, 0], [0, -1]].map(([dx, dy]) => [tx + dx, ty + dy]).find(([x, y]) => !isSolidTile(x, y));
+      const spot = [[0, 1], [1, 0], [-1, 0], [0, -1]].map(([dx, dy]) => [tx + dx, ty + dy]).find(([x, y]) => !world.isSolid(x, y));
       if (spot) walkTo(spot[0], spot[1], npc);
       return;
     }
 
-    const it = interactables.find(i => (!i.when || i.when()) && i.hit && inBox(i.hit));
+    const it = world.statics().find(i => (!i.when || i.when()) && i.hit && inBox(i.hit));
     if (it) {
       const near = Math.hypot(it.x - player.x, it.y - (player.y - 4)) < 26;
       if (near) { it.act(); return; }
@@ -1025,7 +1119,7 @@
   // Collision for free movement: a small box at the feet.
   function blockedAt(x, y) {
     const pts = [[x - 4, y - 3], [x + 4, y - 3], [x - 4, y], [x + 4, y]];
-    return pts.some(([px, py]) => px < 0 || py < 0 || px >= WPX || py >= HPX || isSolidTile(Math.floor(px / T), Math.floor(py / T)));
+    return pts.some(([px, py]) => px < 0 || py < 0 || px >= world.wpx || py >= world.hpx || world.isSolid(Math.floor(px / T), Math.floor(py / T)));
   }
 
   function moveFree(mover, vx, vy, dt) {
@@ -1090,31 +1184,10 @@
     player.anim += moving ? dt : 0;
     player.frame = moving ? 1 + (Math.floor(player.anim * 8) % 2) : 0;
 
-    walkers.forEach(wk => {
-      if (wk.lineTime > 0) wk.lineTime -= dt;
-      if (wk.path && wk.path.length) {
-        followPath(wk, 30, dt);
-        wk.anim += dt;
-        wk.frame = 1 + (Math.floor(wk.anim * 6) % 2);
-        return;
-      }
-      wk.frame = 0;
-      wk.wait -= dt;
-      if (wk.wait > 0) return;
-      wk.wait = 1 + Math.random() * 4;
-      const [sx, sy] = tileOf(wk.x, wk.y);
-      const tx = sx + Math.round((Math.random() - 0.5) * 12);
-      const ty = sy + Math.round((Math.random() - 0.5) * 6);
-      if (!walkerTile(tx, ty)) return;
-      const path = bfs(sx, sy, tx, ty, walkerTile);
-      if (path && path.length < 20) wk.path = path;
-    });
-    encounters.forEach(e => { if (e.lineTime > 0) e.lineTime -= dt; });
+    player.moving = moving;
+    world.update(dt);
 
-    updateCars(dt);
-    updateTrain(dt);
-
-    const it = nearestInteractable();
+    const it = (world.action && world.action()) || nearestInteractable();
     if (it) {
       actionBtn.hidden = false;
       if (actionBtn.textContent !== it.label) actionBtn.textContent = it.label;
@@ -1125,7 +1198,7 @@
     }
 
     saveTimer += dt;
-    if (saveTimer > 3) {
+    if (saveTimer > 3 && world === outdoor) {
       saveTimer = 0;
       state.x = Math.round(player.x);
       state.y = Math.round(player.y);
@@ -1135,64 +1208,31 @@
 
   function render() {
     const scale = zoom * dpr;
-    const vw = viewW / zoom;
-    const vh = viewH / zoom;
-    cam.x = vw >= WPX ? (WPX - vw) / 2 : Math.max(0, Math.min(WPX - vw, player.x - vw / 2));
-    cam.y = vh >= HPX ? (HPX - vh) / 2 : Math.max(0, Math.min(HPX - vh, player.y - 10 - vh / 2));
+    const side = talkOpen() && window.innerWidth >= 900;
+    const visH = talkOpen() && !side ? Math.max(120, viewH - talkEl.offsetHeight) : viewH;
+    const visW = side ? Math.max(200, viewW - talkEl.offsetWidth - 16) : viewW;
+    const vw = visW / zoom;
+    const vh = visH / zoom;
+    const WP = world.wpx;
+    const HP = world.hpx;
+    cam.x = vw >= WP ? (WP - vw) / 2 : Math.max(0, Math.min(WP - vw, player.x - vw / 2));
+    cam.y = vh >= HP ? (HP - vh) / 2 : Math.max(0, Math.min(HP - vh, player.y - 10 - vh / 2));
     cam.x = Math.round(cam.x * scale) / scale;
     cam.y = Math.round(cam.y * scale) / scale;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = false;
-    ctx.fillStyle = '#4a8dbd';
+    ctx.fillStyle = world.bg;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(scale, 0, 0, scale, -cam.x * scale, -cam.y * scale);
-    ctx.drawImage(base, 0, 0);
-
-    drawTrain(ctx);
-    cars.forEach(car => drawCar(ctx, car));
-
-    // Depth-sorted sprites: trees, props and people by their base line.
-    const items = [];
-    C.TREES.forEach(([x, y]) => items.push({ y: y * T + 15, draw: () => drawTree(ctx, x, y) }));
-    C.PROPS.filter(p => p.type !== 'bikes').forEach(p => items.push({ y: p.y * T + 14 + (p.type === 'chimney' ? -40 : 0), draw: () => drawProp(ctx, p) }));
-    items.push({ y: 27 * T + 15, draw: () => drawGate(ctx) });
-    walkers.forEach(wk => items.push({ y: wk.y, draw: () => drawPerson(ctx, wk.x, wk.y, wk.dir, wk.frame, wk.look) }));
-    encounters.forEach(e => items.push({ y: e.py, draw: () => drawPerson(ctx, e.px, e.py, e.dir, 0, e.look) }));
-    items.push({ y: player.y, draw: () => drawPerson(ctx, player.x, player.y, player.dir, player.frame, PLAYER_LOOK) });
-    items.sort((a, b) => a.y - b.y).forEach(i => i.draw());
-
-    // Utility poles and wires sit above everything: a very Japanese skyline.
-    C.POLES.forEach(([x, y]) => drawPoleTop(ctx, x, y));
-    ctx.strokeStyle = 'rgba(40,40,40,0.55)';
-    ctx.lineWidth = 0.6;
-    [[0, 4], [6, 9]].forEach(([a, b]) => {
-      ctx.beginPath();
-      for (let i = a; i < b; i++) {
-        const [x1, y1] = C.POLES[i];
-        const [x2, y2] = C.POLES[i + 1];
-        ctx.moveTo(x1 * T + 8, y1 * T - 22);
-        ctx.quadraticCurveTo((x1 + x2) / 2 * T + 8, y1 * T - 16, x2 * T + 8, y2 * T - 22);
-      }
-      ctx.stroke();
-    });
-
-    // Speech marks over people.
-    encounters.forEach(e => {
-      if (!state.day.met.includes(e.id)) {
-        const bob = Math.sin(performance.now() / 250) * 1.5;
-        rect(ctx, e.px - 4, e.py - 33 + bob, 8, 10, '#ffffff');
-        rect(ctx, e.px - 4, e.py - 33 + bob, 8, 1, '#b8452f');
-        rect(ctx, e.px - 1, e.py - 31 + bob, 2, 4, '#b8452f');
-        rect(ctx, e.px - 1, e.py - 26 + bob, 2, 2, '#b8452f');
-      }
-    });
+    ctx.drawImage(world.base, 0, 0);
+    world.drawWorld(ctx);
 
     // Sign text, drawn at screen resolution so the Japanese stays crisp.
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    SIGNS.forEach(s => {
+    world.signs.forEach(s => {
       const x = (s.box.x - cam.x) * scale;
       const y = (s.box.y - cam.y) * scale;
       const w = s.box.w * scale;
@@ -1218,15 +1258,16 @@
     });
 
     // Speech bubbles for passers-by who just said something.
-    [...walkers, ...encounters].forEach(p => {
+    world.people().forEach(p => {
       if (!(p.lineTime > 0) || !p.line) return;
-      const px = ((p.px ?? p.x) - cam.x) * scale;
+      let px = ((p.px ?? p.x) - cam.x) * scale;
       const py = ((p.py ?? p.y) - 24 - cam.y) * scale;
       const size = 6 * scale;
       ctx.font = `600 ${size}px "Hiragino Sans", "Noto Sans JP", sans-serif`;
       const tw = ctx.measureText(p.line.ja).width;
       const bw = tw + size;
       const bh = size * 1.6;
+      px = Math.max(bw / 2 + 4, Math.min(canvas.width - bw / 2 - 4, px));
       ctx.fillStyle = 'rgba(255,255,255,0.95)';
       ctx.strokeStyle = 'rgba(0,0,0,0.3)';
       ctx.lineWidth = dpr;
@@ -1273,6 +1314,11 @@
     const done = tasks.filter(t => state.day.done.includes(t.id)).length;
     tasksBtn.textContent = `Tasks ${done}/${tasks.length}`;
     tasksBtn.classList.toggle('all-done', done === tasks.length);
+    const bb = document.getElementById('hud-basket');
+    const items = visit ? visit.basket : [];
+    bb.hidden = !items.length;
+    if (items.length) bb.textContent = `🛒${items.length} ¥${items.reduce((a, x) => a + x.price, 0).toLocaleString('en-US')}`;
+    document.getElementById('hud-map').hidden = !!visit;
   }
 
   const toastEl = document.getElementById('toast');
@@ -1299,7 +1345,7 @@
   function closeSheet() {
     sheetEl.hidden = true;
     if (window.Voice) Voice.stop();
-    if (sceneEl.hidden) pauseWorld(false);
+    if (sceneEl.hidden && talkEl.hidden) pauseWorld(false);
   }
 
   function kanjiInfo(ch) {
@@ -1632,6 +1678,7 @@ MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a cred
   function openPlace(placeId) {
     const place = C.PLACES[placeId];
     if (!place) return;
+    if (window.CITY_INTERIORS.ROOMS[placeId]) { enterInterior(placeId); return; }
     openScene(place.name, place.en, place.interior);
     const opts = place.options;
     if (opts.length === 1 && opts[0].scenario) { startPlaceConversation(placeId, opts[0]); return; }
@@ -1673,15 +1720,7 @@ MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a cred
       finishLabel: 'Review',
       doneLabel: 'Back to the street',
       onDone: () => leaveScene(),
-      onTurn: turn => {
-        const paid = Math.round(Number(turn.paid_yen) || 0);
-        if (paid > 0 && paid < 200000) {
-          const spent = Math.min(paid, state.yen);
-          addYen(-spent);
-          toast(`Paid ${yenText(spent)} in cash · ${yenText(state.yen)} left`);
-          session && session.addNotice(`You paid ${yenText(spent)} in cash. ${yenText(state.yen)} left.`);
-        }
-      },
+      onTurn: turn => handlePaid(turn),
       onSceneFinished: (turn, api) => {
         const msg = cfg.onComplete();
         api.addNotice(`${msg} Tap Leave to go back outside, Review for feedback, or keep talking.`);
@@ -1862,6 +1901,1055 @@ MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a cred
     const visibleH = sceneArt.height / sc;
     g.drawImage(art, 0, ART_H - visibleH, ART_W, visibleH, 0, 0, sceneArt.width, sceneArt.height);
   }
+
+  // ---------- inside buildings: walkable rooms and step-by-step visits ----------
+
+  const RI = window.CITY_INTERIORS;
+  const talkEl = document.getElementById('talk');
+  const talkWho = document.getElementById('talk-who');
+  const talkBody = document.getElementById('talk-body');
+  const talkSkip = document.getElementById('talk-skip');
+  const basketBtn = document.getElementById('hud-basket');
+  document.getElementById('talk-close').addEventListener('click', () => closeTalk());
+  talkSkip.addEventListener('click', () => {
+    if (visit && visit.currentStage && !visit.done.has(visit.currentStage)) stageDone(visit.currentStage, true);
+  });
+  basketBtn.addEventListener('click', () => showBasket());
+
+  function talkOpen() { return !talkEl.hidden; }
+
+  let visit = null;
+  let outdoorReturn = null;
+
+  const ROOM_WALK = new Set(['.', 's', 'D', 'B', 'b']);
+  const STAFF_WALK = new Set(['.', 'k', 's', 'D']);
+
+  function shade(hex, amt) {
+    const n = parseInt(hex.slice(1), 16);
+    const c = v => Math.max(0, Math.min(255, v + amt));
+    return `rgb(${c(n >> 16)}, ${c((n >> 8) & 255)}, ${c(n & 255)})`;
+  }
+
+  function drawFloor(ctx, style, X, Y, x, y) {
+    switch (style) {
+      case 'wood':
+        rect(ctx, X, Y, T, T, '#b88a5a');
+        for (let i = 0; i < 4; i++) rect(ctx, X, Y + i * 4 + 3, T, 1, '#a57a4d');
+        rect(ctx, X + ((x + y) % 2 ? 5 : 11), Y, 1, T, '#a57a4d');
+        break;
+      case 'tile':
+        rect(ctx, X, Y, T, T, '#e9ecec');
+        rect(ctx, X, Y, T, 1, '#d3d8d8');
+        rect(ctx, X, Y, 1, T, '#d3d8d8');
+        rect(ctx, X, Y + 8, T, 1, '#dde1e1');
+        rect(ctx, X + 8, Y, 1, T, '#dde1e1');
+        break;
+      case 'carpet':
+        rect(ctx, X, Y, T, T, '#8a4040');
+        if ((x + y) % 2 === 0) rect(ctx, X + 6, Y + 6, 4, 4, '#9a4c4c');
+        break;
+      case 'stone':
+      default:
+        rect(ctx, X, Y, T, T, '#d3d5d6');
+        rect(ctx, X, Y, T, 1, '#bfc3c5');
+        rect(ctx, X + (y % 2 ? 0 : 8), Y, 1, T, '#bfc3c5');
+    }
+  }
+
+  function seatFacingIn(at, x, y) {
+    if (at(x, y - 1) === 'C') return 'up';
+    if (at(x + 1, y) === 'T') return 'right';
+    if (at(x - 1, y) === 'T') return 'left';
+    if (at(x, y + 1) === 'T') return 'down';
+    if (at(x, y - 1) === 'T') return 'up';
+    return 'up';
+  }
+  // The table or counter tile in front of a seat, where food goes.
+  function seatTableIn(at, x, y) {
+    const dir = seatFacingIn(at, x, y);
+    return { up: [x, y - 1], down: [x, y + 1], left: [x - 1, y], right: [x + 1, y] }[dir];
+  }
+
+  function drawRoomTile(ctx, room, at, w, h, x, y) {
+    const c = at(x, y);
+    const X = x * T;
+    const Y = y * T;
+    const face = c === '#' && (y === 0 || (at(x, y - 1) === '#' && y < h - 1 && x > 0 && x < w - 1 && at(x, y + 1) !== '#'));
+    if (c === '#') {
+      if (face) {
+        rect(ctx, X, Y, T, T, room.wall);
+        rect(ctx, X, Y, T, 2, shade(room.wall, -30));
+        rect(ctx, X, Y + 13, T, 3, shade(room.wall, -45));
+      } else {
+        rect(ctx, X, Y, T, T, '#2b2620');
+        if (x === 0) rect(ctx, X + 13, Y, 3, T, '#463d33');
+        if (x === w - 1) rect(ctx, X, Y, 3, T, '#463d33');
+        if (y === h - 1) rect(ctx, X, Y, T, 3, '#463d33');
+      }
+      return;
+    }
+    if (c === 'k') {
+      rect(ctx, X, Y, T, T, room.kitchen);
+      rect(ctx, X, Y, T, 1, shade(room.kitchen, -18));
+      rect(ctx, X, Y, 1, T, shade(room.kitchen, -18));
+      return;
+    }
+    if (c === 'p') {
+      rect(ctx, X, Y, T, T, '#b9b9b4');
+      rect(ctx, X, Y + 12, T, 3, '#e8c53a');
+      return;
+    }
+    drawFloor(ctx, room.floor, X, Y, x, y);
+    switch (c) {
+      case 'C':
+      case 'R':
+      case 'W':
+        rect(ctx, X, Y, T, T, room.counter);
+        rect(ctx, X, Y, T, 2, shade(room.counter, 30));
+        rect(ctx, X, Y + 12, T, 4, shade(room.counter, -40));
+        if (c === 'R') {
+          rect(ctx, X + 3, Y + 1, 10, 8, '#555b61');
+          rect(ctx, X + 4, Y + 2, 8, 4, '#3fbf6a');
+          rect(ctx, X + 4, Y + 7, 8, 1, '#888');
+        }
+        if (c === 'W') {
+          rect(ctx, X + 1, Y - 6, 14, 8, 'rgba(190,225,245,0.75)');
+          rect(ctx, X + 1, Y - 6, 14, 1, '#7d8f9a');
+        }
+        break;
+      case 'T':
+        rect(ctx, X + 1, Y + 13, 14, 2, 'rgba(0,0,0,0.2)');
+        rect(ctx, X + 1, Y + 1, 14, 12, '#8a5a33');
+        rect(ctx, X + 1, Y + 1, 14, 2, '#a8723f');
+        break;
+      case 's': {
+        const dir = seatFacingIn(at, x, y);
+        if (dir === 'up' && at(x, y - 1) === 'C') {
+          rect(ctx, X + 4, Y + 10, 8, 4, 'rgba(0,0,0,0.2)');
+          rect(ctx, X + 7, Y + 7, 2, 6, '#555');
+          rect(ctx, X + 3, Y + 3, 10, 5, '#8a2a20');
+          rect(ctx, X + 3, Y + 3, 10, 1, '#a8443a');
+        } else {
+          rect(ctx, X + 2, Y + 2, 12, 12, '#6e4527');
+          rect(ctx, X + 3, Y + 3, 10, 10, room.floor === 'carpet' ? '#c9a54a' : '#9b6b45');
+          if (dir === 'right') rect(ctx, X + 1, Y + 1, 3, 14, '#5a3820');
+          if (dir === 'left') rect(ctx, X + 12, Y + 1, 3, 14, '#5a3820');
+        }
+        break;
+      }
+      case 'S': {
+        rect(ctx, X, Y, T, T, '#6b5a48');
+        for (let row = 0; row < 3; row++) {
+          rect(ctx, X + 1, Y + 1 + row * 5, 14, 4, '#f3efe6');
+          for (let i = 0; i < 4; i++) rect(ctx, X + 2 + i * 3.5, Y + 1 + row * 5, 3, 3, ['#e05d44', '#f2c230', '#5aa64a', '#6aa0d6', '#e88fb0', '#ffffff'][Math.floor(hash(x * 5 + i, y * 3 + row) * 6)]);
+        }
+        break;
+      }
+      case 'F':
+        rect(ctx, X, Y, T, T, '#c9d0d4');
+        rect(ctx, X + 1, Y + 1, 14, 13, '#dff1fb');
+        for (let i = 0; i < 4; i++) rect(ctx, X + 2 + i * 3.5, Y + 3, 2, 8, ['#5aa64a', '#6aa0d6', '#f2c230', '#e05d44'][(x + i) % 4]);
+        rect(ctx, X + 8, Y + 1, 1, 13, '#a9b4ba');
+        break;
+      case 'A':
+        rect(ctx, X + 1, Y, 14, 15, '#10324f');
+        rect(ctx, X + 3, Y + 2, 10, 5, '#9ec3db');
+        rect(ctx, X + 3, Y + 9, 10, 4, '#c9d0d4');
+        break;
+      case 'M':
+        rect(ctx, X + 1, Y, 14, 15, '#f2f2ee');
+        rect(ctx, X + 1, Y, 14, 2, '#b3261e');
+        for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) rect(ctx, X + 3 + i * 4, Y + 3 + j * 3, 3, 2, ['#f2c230', '#ffffff', '#e05d44'][(i + j) % 3]);
+        rect(ctx, X + 4, Y + 12, 8, 2, '#333');
+        break;
+      case 'Q':
+        rect(ctx, X + 1, Y, 14, 15, '#e9eef0');
+        rect(ctx, X + 3, Y + 2, 10, 6, '#2d6a4f');
+        rect(ctx, X + 4, Y + 3, 8, 4, '#9ed8b8');
+        rect(ctx, X + 4, Y + 10, 8, 2, '#333');
+        break;
+      case 'P':
+        rect(ctx, X + 4, Y + 9, 8, 6, '#8a5a33');
+        rect(ctx, X + 3, Y + 1, 10, 9, '#3f7a3a');
+        rect(ctx, X + 5, Y + 2, 3, 3, '#5aa64a');
+        break;
+      case 'O':
+        rect(ctx, X, Y + 1, T, 14, '#5a6f8a');
+        rect(ctx, X, Y + 1, T, 4, '#4a5d75');
+        break;
+      case 'E':
+        rect(ctx, X, Y, T, T, '#9aa3ab');
+        rect(ctx, X + 2, Y + 1, 12, 15, '#c3cad0');
+        rect(ctx, X + 8, Y + 1, 1, 15, '#7d868e');
+        rect(ctx, X + 6, Y, 4, 1, '#f2c230');
+        break;
+      case 'L':
+        rect(ctx, X, Y, T, T, '#8a6a4a');
+        for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) {
+          rect(ctx, X + 1 + i * 7.5, Y + 1 + j * 5, 6, 4, '#a5835f');
+          rect(ctx, X + 3 + i * 7.5, Y + 2 + j * 5, 2, 1, '#f3e2c4');
+        }
+        break;
+      case 'B':
+      case 'b':
+        rect(ctx, X, Y, T, T, '#2b211a');
+        for (let i = 0; i < 3; i++) rect(ctx, X + 1 + i * 5, Y, 4, 9, c === 'B' ? '#24508f' : '#b3261e');
+        break;
+      case 'G':
+        rect(ctx, X + 1, Y + 2, 5, 13, '#9aa3ab');
+        rect(ctx, X + 10, Y + 2, 5, 13, '#9aa3ab');
+        rect(ctx, X + 2, Y + 3, 3, 2, '#3fbf6a');
+        rect(ctx, X + 6, Y + 8, 4, 2, '#f2c230');
+        break;
+      case 'D':
+        rect(ctx, X + 1, Y + 2, 14, 12, '#4a4a4a');
+        rect(ctx, X + 2, Y + 3, 12, 10, '#5c5c5c');
+        break;
+      default:
+    }
+  }
+
+  function drawDecor(ctx, room) {
+    (room.decor || []).forEach(d => {
+      const X = d.x * T;
+      switch (d.type) {
+        case 'lanterns':
+          for (let i = 0; i < d.w; i += 1.5) lantern(ctx, X + i * T + 4, 3);
+          break;
+        case 'tags':
+          for (let xx = X; xx < X + d.w * T; xx += 7) {
+            rect(ctx, xx, 3, 5, 10, d.light ? '#fff8e8' : '#f1e3c2');
+            rect(ctx, xx + 1, 5, 3, 1, '#3a2a20');
+            rect(ctx, xx + 1, 8, 3, 1, '#3a2a20');
+          }
+          break;
+        case 'noren':
+          for (let xx = X; xx < X + d.w * T; xx += 6) rect(ctx, xx, 10, 5, 8, '#1d2f4f');
+          break;
+        case 'shelfwall':
+          rect(ctx, X, 9, d.w * T, 2, '#6e4c33');
+          for (let xx = X + 2; xx < X + d.w * T - 4; xx += 6) rect(ctx, xx, 5, 4, 4, ['#ffffff', '#c9a77a', '#7a9a5a'][(xx / 6) % 3 | 0]);
+          break;
+        case 'window':
+          rect(ctx, X, 2, d.w * T, 10, '#6e4c33');
+          rect(ctx, X + 1, 3, d.w * T - 2, 8, '#bfe0f2');
+          break;
+        case 'stripe':
+          rect(ctx, X, 11, d.w * T, 2, d.color);
+          break;
+        case 'cross':
+          rect(ctx, X + 6, 2, 4, 11, '#1f8a4c');
+          rect(ctx, X + 2, 6, 12, 4, '#1f8a4c');
+          break;
+        case 'clock':
+          rect(ctx, X + 4, 2, 9, 9, '#ffffff');
+          rect(ctx, X + 8, 3, 1, 4, '#333');
+          rect(ctx, X + 8, 6, 3, 1, '#333');
+          break;
+        case 'keys':
+          rect(ctx, X, 4, d.w * T, 7, '#7a5a40');
+          for (let xx = X + 3; xx < X + d.w * T - 2; xx += 5) rect(ctx, xx, 6, 2, 3, '#c9a54a');
+          break;
+        case 'board':
+          rect(ctx, X, 2, d.w * T, 10, '#1a1a1a');
+          for (let row = 0; row < 3; row++) for (let xx = X + 2; xx < X + d.w * T - 6; xx += 9) rect(ctx, xx, 3 + row * 3, 6, 1, row === 0 ? '#f2a33a' : '#7ee08a');
+          break;
+        case 'map':
+          rect(ctx, X, 2, d.w * T, 11, '#ffffff');
+          rect(ctx, X + 1, 3, d.w * T - 2, 9, '#e6efe0');
+          rect(ctx, X + 4, 7, d.w * T - 8, 1, '#c9b38f');
+          rect(ctx, X + 20, 3, 1, 9, '#c9b38f');
+          break;
+        default:
+      }
+    });
+  }
+
+  function drawFood(ctx, kind, tx, ty, eaten, small, lift = 0) {
+    const X = tx * T;
+    const Y = ty * T - lift;
+    const s = small ? 0.7 : 1;
+    const box = (x, y, w, h, c) => rect(ctx, X + x * s + (small ? 4 : 0), Y + y * s + (small ? 3 : 0), w * s, h * s, c);
+    if (kind === 'izakaya') {
+      box(2, 3, 5, 8, '#f2c230');
+      box(2, 2, 5, 2, eaten ? '#f2c230' : '#ffffff');
+      if (eaten) box(3, 5, 3, 5, '#fdf3cf');
+      box(8, 6, 7, 6, '#ffffff');
+      if (!eaten) { box(9, 8, 5, 1, '#8a4b2a'); box(9, 10, 5, 1, '#8a4b2a'); }
+    } else if (kind === 'sushi') {
+      box(1, 5, 14, 7, '#c49a5e');
+      if (!eaten) for (let i = 0; i < 4; i++) { box(2 + i * 3.4, 6, 3, 4, '#ffffff'); box(2 + i * 3.4, 6, 3, 2, ['#e05d44', '#f28a6a', '#f2c230', '#e05d44'][i]); }
+      box(12, 1, 3, 4, '#5aa64a');
+    } else if (kind === 'ramen') {
+      box(3, 3, 10, 10, '#ffffff');
+      box(3, 3, 10, 2, '#b3261e');
+      if (!eaten) { box(5, 6, 6, 5, '#d9a441'); box(6, 6, 3, 2, '#f2e2a0'); box(9, 8, 2, 2, '#f2c230'); }
+      else box(5, 6, 6, 5, '#eee6d6');
+    } else if (kind === 'cafe') {
+      box(4, 5, 8, 7, '#ffffff');
+      box(5, 6, 6, 4, eaten ? '#e9dfd0' : '#6b3e22');
+      box(12, 7, 2, 3, '#ffffff');
+    } else if (kind === 'tea') {
+      box(6, 6, 4, 5, '#7a9a5a');
+    }
+  }
+
+  const FOOD_SMALL = { izakaya: 'izakaya', sushi: 'tea', cafe: 'cafe', ramen: 'ramen' };
+
+  function makeInterior(placeId) {
+    const room = RI.ROOMS[placeId];
+    const map = room.map;
+    const w = map[0].length;
+    const h = map.length;
+    const at = (x, y) => (y >= 0 && y < h && x >= 0 && x < w ? map[y][x] : '#');
+    const patrons = (room.patrons || []).map(([x, y], i) => ({ x, y, look: RI.PATRONS[i % RI.PATRONS.length], px: x * T + 8, py: y * T + 12, dir: seatFacingIn(at, x, y) }));
+    const occupied = new Set(patrons.map(p => `${p.x},${p.y}`));
+    const staff = room.staff.map(st => ({ ...st, px: st.x * T + 8, py: st.y * T + 12, path: null, frame: 0, anim: 0, line: null, lineTime: 0, onArrive: null }));
+
+    const roomBase = document.createElement('canvas');
+    roomBase.width = w * T;
+    roomBase.height = h * T;
+    const bctx = roomBase.getContext('2d');
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) drawRoomTile(bctx, room, at, w, h, x, y);
+    drawDecor(bctx, room);
+    const signs = (room.signs || []).map(sg => ({ ...sg, box: { x: sg.rect.x * T, y: sg.rect.y * T, w: sg.rect.w * T, h: sg.rect.h * T } }));
+    signs.forEach(sg => drawSignBoard(bctx, sg));
+
+    const isSolid = (tx, ty) => {
+      const c = at(tx, ty);
+      if (!ROOM_WALK.has(c)) return true;
+      return c === 's' && occupied.has(`${tx},${ty}`);
+    };
+    const staffPassable = (tx, ty) => STAFF_WALK.has(at(tx, ty)) && !occupied.has(`${tx},${ty}`);
+
+    // Fixtures you can use: shelves, machines, the door.
+    const fixtures = [];
+    const spotNear = (x, y) => [[0, 1], [0, -1], [1, 0], [-1, 0]].map(([dx, dy]) => [x + dx, y + dy]).find(([a, b]) => ROOM_WALK.has(at(a, b)) && at(a, b) !== 'D' && at(a, b) !== 's');
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const c = at(x, y);
+        let label = null;
+        let act = null;
+        if (c === 'S' || c === 'F') {
+          const group = room.shelves && room.shelves[c === 'F' ? 'F' : `${x},${y}`];
+          if (!group) continue;
+          label = `Look: ${RI.SHELVES[group].title}`;
+          act = () => openShelf(group);
+        } else if (c === 'A') { label = 'Use the ATM'; act = () => openAtm(); }
+        else if (c === 'M') { label = 'Buy a meal ticket (食券)'; act = () => openTicketMachine(); }
+        else if (c === 'Q') { label = 'Use the ticket machine'; act = () => openFareMachine(); }
+        else if (c === 'E') { label = 'Lift'; act = () => toast(visit && visit.checkedIn ? 'Your room is on the 5th floor (5階, ごかい). Enjoy your stay!' : 'The rooms are upstairs. Check in at the フロント first to get your key card (カードキー).', 4000); }
+        else if (c === 'G') { label = 'Ticket gates (改札)'; act = () => toast('改札 (かいさつ): touch your IC card or put your ticket in to go through to the platforms (のりば).', 4500); }
+        else if (c === 'L') { label = 'Shoe lockers (下駄箱)'; act = () => toast('下駄箱 (げたばこ): take off your shoes, lock them in and keep the wooden key.', 4500); }
+        if (!act) continue;
+        const spot = spotNear(x, y);
+        if (!spot) continue;
+        fixtures.push({ kind: 'fixture', x: spot[0] * T + 8, y: spot[1] * T + 8, tile: spot, label, act, hit: { x: x * T, y: y * T - 4, w: T, h: T + 4 } });
+      }
+    }
+    const doorX = map[h - 1].indexOf('D');
+    fixtures.push({ kind: 'door', x: doorX * T + 8, y: (h - 2) * T + 8, tile: [doorX, h - 2], label: 'Leave', act: () => tryExit(), hit: { x: doorX * T, y: (h - 1) * T, w: T, h: T } });
+
+    const staffSpot = st => {
+      if (st.talk) return { x: st.talk[0] * T + 8, y: st.talk[1] * T + 8, tile: st.talk, reach: 20 };
+      const sx = Math.floor(st.px / T);
+      const sy = Math.floor((st.py - 3) / T);
+      const tile = [[0, 1], [0, 2], [1, 0], [-1, 0], [0, -1], [1, 2], [-1, 2]].map(([dx, dy]) => [sx + dx, sy + dy]).find(([x, y]) => !isSolid(x, y) && at(x, y) !== 'D') || null;
+      return { x: st.px, y: st.py - 4, tile, reach: 36 };
+    };
+
+    return {
+      kind: 'interior',
+      placeId,
+      room,
+      at,
+      w,
+      h,
+      wpx: w * T,
+      hpx: h * T,
+      base: roomBase,
+      bg: '#1c1a17',
+      signs,
+      staff,
+      patrons,
+      occupied,
+      doorX,
+      isSolid,
+      staffPassable,
+      statics: () => fixtures,
+      npcs: () => staff.map(st => {
+        const spot = staffSpot(st);
+        return { kind: 'npc', npc: st, x: spot.x, y: spot.y, tile: spot.tile, reach: spot.reach, sx: st.px, sy: st.py, label: `Talk to the ${st.label}`, act: () => talkTo(st) };
+      }),
+      people: () => staff,
+      update: dt => updateVisit(dt),
+      action: () => visitAction(),
+      drawWorld(c2) {
+        const items = [];
+        patrons.forEach(p => {
+          const table = seatTableIn(at, p.x, p.y);
+          items.push({ y: table[1] * T + 9, draw: () => drawFood(c2, FOOD_SMALL[room.food] || 'tea', table[0], table[1], false, true, at(table[0], table[1]) === 'C' ? 6 : 0) });
+          items.push({ y: p.py, draw: () => drawPerson(c2, p.px, p.py, p.dir, 0, p.look) });
+        });
+        staff.forEach(st => items.push({ y: st.py, draw: () => drawPerson(c2, st.px, st.py, st.dir, st.frame, st.look) }));
+        if (visit && visit.food) {
+          const f = visit.food;
+          items.push({ y: f.y * T + 9, draw: () => drawFood(c2, f.kind, f.x, f.y, f.eaten, false, at(f.x, f.y) === 'C' ? 7 : 0) });
+        }
+        items.push({ y: player.y, draw: () => drawPerson(c2, player.x, player.y, player.dir, player.frame, PLAYER_LOOK) });
+        items.sort((a, b) => a.y - b.y).forEach(i => i.draw());
+      },
+    };
+  }
+
+  // ---------- entering and leaving ----------
+
+  function enterInterior(placeId) {
+    const place = C.PLACES[placeId];
+    outdoorReturn = { x: player.x, y: player.y };
+    state.x = Math.round(player.x);
+    state.y = Math.round(player.y);
+    persist();
+    world = makeInterior(placeId);
+    const room = world.room;
+    player.x = world.doorX * T + 8;
+    player.y = (world.h - 2) * T + 12;
+    player.dir = 'up';
+    player.path = null;
+    player.pending = null;
+    visit = {
+      placeId,
+      place,
+      room,
+      mount: el('div', 'visit-mount'),
+      session: null,
+      currentStage: null,
+      done: new Set(),
+      seated: false,
+      seat: null,
+      tickets: [],
+      basket: [],
+      basketPaid: false,
+      food: null,
+      ordered: false,
+      paid: false,
+      stamped: false,
+      timers: [],
+      setup: room.setups ? room.setups[Math.floor(Math.random() * room.setups.length)] : '',
+      twists: {},
+    };
+    // Spread this visit's surprises over its steps.
+    const stepIds = Object.keys(room.steps || {});
+    if (room.flow) {
+      let n = Convo.SURPRISES[Convo.surpriseLevel()].count;
+      const used = new Set();
+      while (n > 0 && stepIds.length) {
+        n -= 1;
+        const id = stepIds[Math.floor(Math.random() * stepIds.length)];
+        const pool = stepTwists(id).filter(t => !used.has(t));
+        if (!pool.length) continue;
+        const t = pool[Math.floor(Math.random() * pool.length)];
+        used.add(t);
+        (visit.twists[id] = visit.twists[id] || []).push(t);
+      }
+    }
+    computeZoom();
+    refreshHud();
+    const welcome = el('div', 'toast-line');
+    const lines = {
+      restaurant: 'Wait by the door: the staff will come and seat you.',
+      ramen: 'Buy a meal ticket at the 食券 machine first, then sit at the counter.',
+      cafe: 'Order at the counter (ご注文はこちら), then find a seat.',
+    };
+    const hint = lines[room.flow] || (room.shelves ? 'Tap the shelves to pick things up, then pay at the register (レジ).' : 'Walk up to the staff and talk to them.');
+    welcome.append(el('div', 'toast-ja', 'いらっしゃいませ！'), el('div', 'toast-sub', `${place.name} · ${hint}`));
+    toast(welcome, 4000);
+    if (room.flow === 'restaurant') {
+      addTimer(0.9, () => {
+        const host = staffById('host');
+        if (host) { host.dir = 'down'; say(host, { ja: 'いらっしゃいませ！', kana: 'いらっしゃいませ', en: 'Welcome!' }, false); }
+        startStage('seat');
+      });
+    }
+  }
+
+  function tryExit() {
+    if (!visit) return;
+    const room = visit.room;
+    const nag = (line) => {
+      const st = room.staff[room.staff.length - 1];
+      const who = staffById('cashier') || staffById('clerk') || staffById('shop') || world.staff[0];
+      if (who) say(who, line, true);
+      player.y -= 12;
+      player.path = null;
+      player.dir = 'up';
+    };
+    if (room.flow === 'restaurant' && visit.ordered && !visit.paid) {
+      nag({ ja: 'お客様！お会計がまだです！', kana: 'おきゃくさま！おかいけいがまだです！', en: 'Excuse me! You haven’t paid yet!' });
+      return;
+    }
+    if (visit.basket.length && !visit.basketPaid) {
+      nag({ ja: 'お客様、お会計をお願いします！', kana: 'おきゃくさま、おかいけいをおねがいします！', en: 'Excuse me, please pay for those first!' });
+      return;
+    }
+    exitInterior();
+  }
+
+  function exitInterior() {
+    if (!visit) return;
+    const v = visit;
+    if (v.session) v.session.stop();
+    closeTalk();
+    const bye = v.food && v.food.eaten
+      ? { ja: 'ごちそうさまでした！', kana: 'ごちそうさまでした', en: 'Thank you for the meal! (you say this as you leave)' }
+      : { ja: 'ありがとうございました！', kana: 'ありがとうございました', en: 'Thank you very much! (the staff say this as you leave)' };
+    visit = null;
+    world = outdoor;
+    if (outdoorReturn) { player.x = outdoorReturn.x; player.y = outdoorReturn.y; }
+    player.dir = 'down';
+    player.path = null;
+    player.pending = null;
+    computeZoom();
+    refreshHud();
+    const node = el('div', 'toast-line');
+    node.append(el('div', 'toast-ja', bye.ja), el('div', 'toast-sub', `${bye.kana} · ${bye.en}`));
+    toast(node, 3500);
+  }
+
+  // ---------- staff ----------
+
+  function staffById(id) { return world.staff ? world.staff.find(s => s.id === id) : null; }
+
+  function say(st, line, withToast = true) {
+    st.line = { ja: line.ja.length > 18 ? `${line.ja.slice(0, 17)}…` : line.ja };
+    st.lineTime = 4;
+    if (withToast) {
+      const node = el('div', 'toast-line');
+      node.append(el('div', 'toast-ja', line.ja), el('div', 'toast-sub', `${line.kana} · ${line.en}`));
+      toast(node, 4500);
+      if (window.Voice && Voice.available()) Voice.speak(line.kana);
+    }
+  }
+
+  function moveStaff(st, tx, ty, onArrive) {
+    const sx = Math.floor(st.px / T);
+    const sy = Math.floor((st.py - 3) / T);
+    const path = bfs(sx, sy, tx, ty, world.staffPassable);
+    if (!path) { st.px = tx * T + 8; st.py = ty * T + 12; if (onArrive) onArrive(); return; }
+    st.path = path;
+    st.onArrive = onArrive;
+    if (!path.length) { st.path = null; if (onArrive) onArrive(); }
+  }
+
+  function addTimer(t, fn) { if (visit) visit.timers.push({ t, fn }); }
+
+  function updateVisit(dt) {
+    if (!visit) return;
+    world.staff.forEach(st => {
+      if (st.lineTime > 0) st.lineTime -= dt;
+      if (st.path && st.path.length) {
+        const m = { x: st.px, y: st.py, dir: st.dir, path: st.path };
+        followPath(m, 42, dt);
+        st.px = m.x;
+        st.py = m.y;
+        st.dir = m.dir;
+        st.anim += dt;
+        st.frame = 1 + (Math.floor(st.anim * 7) % 2);
+        if (!st.path.length) {
+          st.path = null;
+          st.frame = 0;
+          const cb = st.onArrive;
+          st.onArrive = null;
+          if (cb) cb();
+        }
+      }
+    });
+    for (let i = visit.timers.length - 1; i >= 0; i--) {
+      const tm = visit.timers[i];
+      tm.t -= dt;
+      if (tm.t <= 0) { visit.timers.splice(i, 1); tm.fn(); if (!visit) return; }
+    }
+    const [tx, ty] = tileOf(player.x, player.y);
+    const c = world.at(tx, ty);
+    if (c === 'D' && player.dir === 'down') { tryExit(); return; }
+    if (c === 'B' || c === 'b') { enterBath(c); return; }
+    const resting = !player.moving && !player.path;
+    if (c === 's' && resting && !visit.seated) {
+      visit.seated = true;
+      visit.seat = [tx, ty];
+      player.x = tx * T + 8;
+      player.y = ty * T + 12;
+      player.dir = seatFacingIn(world.at, tx, ty);
+      onSit();
+    } else if (visit.seated && player.moving) {
+      visit.seated = false;
+    }
+  }
+
+  function visitAction() {
+    if (!visit || !visit.food || visit.food.eaten || visit.eating || !visit.seated) return null;
+    return { label: 'Eat: いただきます', act: eat };
+  }
+
+  // ---------- flows: restaurant, ramen, café ----------
+
+  function orderStepStaff() { return visit.room.steps.order ? staffById(visit.room.steps.order.staff) : null; }
+
+  function onSit() {
+    const room = visit.room;
+    if (room.flow === 'restaurant') {
+      if (!visit.done.has('seat')) {
+        toast('In Japan you usually wait to be seated. Talk to the staff by the door first.', 4000);
+        return;
+      }
+      if (!visit.done.has('order') && !visit.serverComing) callServer();
+    } else if (room.flow === 'ramen') {
+      const chef = orderStepStaff();
+      if (!visit.tickets.length) {
+        if (chef) say(chef, { ja: '食券をお願いします。', kana: 'しょっけんをおねがいします。', en: 'Your meal ticket, please. (Buy one at the machine by the door.)' });
+        return;
+      }
+      if (!visit.done.has('order') && !visit.serverComing) callServer();
+    } else if (room.flow === 'cafe') {
+      if (!visit.done.has('order')) {
+        toast('Here you order at the counter first (ご注文はこちら), then sit down.', 4000);
+        return;
+      }
+      if (!visit.food) {
+        const table = seatTableIn(world.at, visit.seat[0], visit.seat[1]);
+        visit.food = { kind: 'cafe', x: table[0], y: table[1], eaten: false };
+        const barista = staffById('barista');
+        if (barista) say(barista, { ja: 'ごゆっくりどうぞ。', kana: 'ごゆっくりどうぞ。', en: 'Please take your time and enjoy.' });
+      }
+    }
+  }
+
+  // The spot next to the learner's seat where staff stand to talk or serve.
+  function serveSpot() {
+    const [sx, sy] = visit.seat;
+    if (world.at(sx, sy - 1) === 'C' && world.at(sx, sy - 2) === 'k') return [sx, sy - 2];
+    const options = [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1]].map(([dx, dy]) => [sx + dx, sy + dy]).filter(([x, y]) => world.at(x, y) === '.');
+    return options[0] || [sx, sy + 1];
+  }
+
+  function callServer() {
+    const server = orderStepStaff();
+    if (!server || !visit.seat) return;
+    visit.serverComing = true;
+    const [tx, ty] = serveSpot();
+    moveStaff(server, tx, ty, () => {
+      server.dir = dirOf(player.x - server.px, player.y - server.py, 'down');
+      visit.serverComing = false;
+      if (visit.seated) startStage('order');
+      else say(server, { ja: 'お席でお待ちください。', kana: 'おせきでおまちください。', en: 'Please wait at your seat.' });
+    });
+  }
+
+  function goToSeat() {
+    closeTalk();
+    const room = visit.room;
+    const at = world.at;
+    const seats = [];
+    for (let y = 0; y < world.h; y++) for (let x = 0; x < world.w; x++) {
+      if (at(x, y) !== 's' || world.occupied.has(`${x},${y}`)) continue;
+      const counter = at(x, y - 1) === 'C';
+      seats.push({ x, y, counter });
+    }
+    const wantCounter = room.counterOnly || /counter|alone/i.test(visit.setup);
+    let pool = seats.filter(st => st.counter === wantCounter);
+    if (!pool.length) pool = seats;
+    const seat = pool[Math.floor(Math.random() * pool.length)];
+    if (!seat) return;
+    const host = staffById('host');
+    const side = [[0, 1], [1, 0], [-1, 0]].map(([dx, dy]) => [seat.x + dx, seat.y + dy]).find(([x, y]) => at(x, y) === '.') || [seat.x, seat.y + 1];
+    if (host) {
+      say(host, { ja: 'こちらへどうぞ。', kana: 'こちらへどうぞ。', en: 'This way, please.' });
+      moveStaff(host, side[0], side[1], () => {
+        say(host, { ja: 'こちらのお席です。', kana: 'こちらのおせきです。', en: 'Here is your seat.' }, false);
+        addTimer(1.5, () => moveStaff(host, host.home[0], host.home[1], () => { host.dir = 'up'; }));
+      });
+    }
+    walkTo(seat.x, seat.y);
+    toast('Follow the staff to your seat.', 2500);
+  }
+
+  function serveFood() {
+    closeTalk();
+    const server = orderStepStaff();
+    if (!server || !visit.seat) return;
+    const home = server.home || [server.x, server.y];
+    const [sx, sy] = visit.seat;
+    const table = seatTableIn(world.at, sx, sy);
+    const [tx, ty] = serveSpot();
+    moveStaff(server, home[0], home[1], () => {
+      addTimer(2.2, () => moveStaff(server, tx, ty, () => {
+        visit.food = { kind: visit.room.food, x: table[0], y: table[1], eaten: false };
+        say(server, { ja: 'お待たせしました！', kana: 'おまたせしました！', en: 'Sorry to keep you waiting! (Here is your food.)' });
+        addTimer(2, () => moveStaff(server, home[0], home[1], () => { server.dir = 'down'; }));
+      }));
+    });
+  }
+
+  function eat() {
+    if (!visit || !visit.food || visit.eating) return;
+    visit.eating = true;
+    const node = el('div', 'toast-line');
+    node.append(el('div', 'toast-ja', 'いただきます！'), el('div', 'toast-sub', 'itadakimasu · said before you start eating'));
+    toast(node, 3000);
+    if (window.Voice && Voice.available()) Voice.speak('いただきます');
+    addTimer(3.2, () => {
+      visit.food.eaten = true;
+      visit.eating = false;
+      const after = el('div', 'toast-line');
+      const next = visit.room.flow === 'restaurant' ? 'Now pay at the お会計 register by the door.' : 'You can leave whenever you like.';
+      after.append(el('div', 'toast-ja', 'ごちそうさまでした！'), el('div', 'toast-sub', `gochisōsama deshita · thanks for the meal. ${next}`));
+      toast(after, 5000);
+    });
+  }
+
+  function enterBath(c) {
+    player.y += 14;
+    player.dir = 'down';
+    player.path = null;
+    if (!visit.done.has('reception')) {
+      toast('Pay at the 受付 (reception) first.', 3000);
+      return;
+    }
+    openSheet(c === 'B' ? '男湯 · Men’s bath' : '女湯 · Women’s bath', [
+      el('div', 'fortune-big', '♨'),
+      el('p', null, 'You wash at the shower stools first, then slowly sink into the hot water.'),
+      el('div', 'sign-big bath-line', '気持ちいい！'),
+      el('div', 'sign-kana', 'きもちいい'),
+      el('div', 'sign-en', 'That feels great!'),
+      el('p', 'sign-note', 'Bath manners: wash before you get in, keep your towel out of the water (many people fold it on their head), and don’t swim.'),
+    ]);
+  }
+
+  // ---------- talking to staff ----------
+
+  function talkTo(st) {
+    if (!visit) return;
+    const room = visit.room;
+    const done = id => visit.done.has(id);
+    const resumeOr = stepId => {
+      if (visit.currentStage === stepId && !done(stepId) && visit.session && !visit.session.ended) openTalk(st.label);
+      else startStage(stepId);
+    };
+    if (room.flow === 'restaurant') {
+      if (st.id === 'host') {
+        if (!done('seat')) resumeOr('seat');
+        else say(st, { ja: 'ごゆっくりどうぞ。', kana: 'ごゆっくりどうぞ。', en: 'Please enjoy your time.' });
+      } else if (st.id === room.steps.order.staff) {
+        if (!done('seat')) say(st, { ja: 'いらっしゃいませ！入口でお待ちください。', kana: 'いらっしゃいませ！いりぐちでおまちください。', en: 'Welcome! Please wait at the entrance.' });
+        else if (!done('order')) resumeOr('order');
+        else say(st, { ja: '少々お待ちください。', kana: 'しょうしょうおまちください。', en: 'One moment, please.' });
+      } else if (st.id === room.steps.pay.staff) {
+        if (done('pay')) say(st, { ja: 'ありがとうございました！', kana: 'ありがとうございました！', en: 'Thank you very much!' });
+        else if (done('order')) resumeOr('pay');
+        else say(st, { ja: 'お会計はお食事の後でお願いします。', kana: 'おかいけいはおしょくじのあとでおねがいします。', en: 'Please pay after your meal.' });
+      }
+      return;
+    }
+    if (room.flow === 'ramen') {
+      if (!visit.tickets.length) say(st, { ja: '食券をお願いします。', kana: 'しょっけんをおねがいします。', en: 'Your meal ticket, please. The machine is by the door.' });
+      else if (!visit.seated) say(st, { ja: 'お好きな席へどうぞ。', kana: 'おすきなせきへどうぞ。', en: 'Please sit anywhere you like.' });
+      else if (!done('order')) resumeOr('order');
+      else say(st, { ja: 'ありがとうございます！', kana: 'ありがとうございます！', en: 'Thank you!' });
+      return;
+    }
+    if (room.flow === 'cafe') {
+      if (!done('order')) resumeOr('order');
+      else say(st, { ja: 'ごゆっくりどうぞ。', kana: 'ごゆっくりどうぞ。', en: 'Please enjoy.' });
+      return;
+    }
+    const options = st.options || [];
+    if (options.length === 1) { resumeOr(options[0].step); return; }
+    const list = el('div', 'scene-options');
+    options.forEach(o => {
+      const scenario = SCENARIOS.find(x => x.id === room.steps[o.step].scenario);
+      const b = el('button', 'scene-option');
+      b.append(el('div', 'scene-option-title', o.label));
+      if (scenario) b.append(el('div', 'scene-option-desc', scenario.blurb));
+      const task = todaysTasks().find(t => t.place === visit.placeId && scenario && t.scenario === scenario.id && !state.day.done.includes(t.id));
+      if (task) b.append(el('div', 'scene-option-task', 'Today’s task'));
+      b.addEventListener('click', () => { closeSheet(); resumeOr(o.step); });
+      list.append(b);
+    });
+    openSheet(`Talk to the ${st.label}`, [list]);
+  }
+
+  function stepTwists(stepId) {
+    const st = visit.room.steps[stepId];
+    if (st.twists) return st.twists;
+    const sc = SCENARIOS.find(x => x.id === st.scenario);
+    return sc ? sc.twists || [] : [];
+  }
+
+  function visitPrompt() {
+    return `${cityPrompt()}
+
+THIS VISIT HAPPENS IN STAGES inside the building. Messages that begin with [STAGE] come from the game, not from the learner. Follow them: play the staff member they name, start that stage, and use its STAGE GOAL (not the overall goal) to decide scene_finished. Keep everything from earlier in the visit consistent (how many people, what was ordered, what was paid).`;
+  }
+
+  function startStage(stepId) {
+    if (!visit) return;
+    if (!hasKey()) { noKeySheet(); return; }
+    const room = visit.room;
+    const st = room.steps[stepId];
+    const scenario = SCENARIOS.find(x => x.id === st.scenario);
+    const staff = staffById(st.staff);
+    if (!scenario || !staff) return;
+
+    if (st.basket && !visit.basket.length && visit.placeId !== 'pharmacy') {
+      say(staff, { ja: 'いらっしゃいませ。', kana: 'いらっしゃいませ。', en: 'Welcome.' }, false);
+      toast('Your basket is empty. Tap a shelf to pick something first.', 3500);
+      return;
+    }
+
+    let situation = visit.setup;
+    let twists = visit.twists[stepId] || [];
+    if (!room.flow) {
+      const pick = Convo.pickSituation(scenario);
+      situation = st.setups ? st.setups[Math.floor(Math.random() * st.setups.length)] : pick.setup;
+      twists = st.twists ? Convo.shuffled(st.twists).slice(0, Convo.SURPRISES[Convo.surpriseLevel()].count) : pick.twists;
+    }
+    const goal = st.goal || scenario.goal;
+    const extra = [];
+    extra.push(`The learner now has ${yenText(state.yen)} in cash.`);
+    if (st.basket) {
+      if (visit.basket.length) {
+        const total = visit.basket.reduce((a, b) => a + b.price, 0);
+        extra.push(`The learner brings these items: ${visit.basket.map(b => `${b.ja} (¥${b.price})`).join(', ')}. Total ¥${total}. Use exactly these items and prices.`);
+      } else {
+        extra.push('The learner has not picked anything from the shelves yet.');
+      }
+    }
+    if (room.flow === 'ramen') {
+      extra.push(`The learner hands over meal tickets for: ${visit.tickets.map(t => t.ja).join(', ')}. These were already paid at the machine, so paid_yen stays 0 unless they pay cash for something extra.`);
+    }
+    if (room.flow === 'restaurant' && stepId === 'order' && visit.seat) {
+      extra.push(world.at(visit.seat[0], visit.seat[1] - 1) === 'C' ? 'The learner is sitting at the counter.' : 'The learner is sitting at a table.');
+    }
+    if (scenario.focus) extra.push(`KEY EXPRESSIONS for this stage: ${scenario.focus}`);
+    const twistText = twists.length
+      ? `REAL LIFE IS NOT ALWAYS SMOOTH. During this stage, bring in ${twists.length === 1 ? 'this realistic problem' : 'these realistic problems, one at a time,'} at a natural moment, adapted to the situation:\n${twists.map(t => `- ${t}`).join('\n')}\nReact the way real staff in Japan would: apologise politely, explain briefly, offer realistic alternatives, and let the learner work out what to do. Never say the problem was planned.`
+      : 'Nothing goes wrong in this stage.';
+    const text = `[STAGE] ${st.desc}
+You now play: ${st.role}.
+STAGE GOAL (what the learner should do now): ${goal}
+${situation ? `LEARNER'S SITUATION: ${situation}\n` : ''}${extra.join('\n')}
+${twistText}
+Start this stage now with your first line in character, and fill briefing with 4 to 6 key phrases for this stage (what the staff say and what the learner will need). scene_finished must become true only when this STAGE GOAL is done and you have given a natural closing line for it. This message comes from the game, not the learner, so correction.needed must be false.`;
+
+    visit.currentStage = stepId;
+    if (!visit.session || visit.session.ended) {
+      const vocab = [...new Set(Object.values(room.steps).flatMap(x => (SCENARIOS.find(y => y.id === x.scenario) || {}).vocab || []))];
+      visit.mount.replaceChildren();
+      visit.session = Convo.start({
+        mount: visit.mount,
+        scenario: {
+          id: `visit-${visit.placeId}`,
+          title: visit.place.name,
+          setting: room.setting,
+          goal: room.visitGoal,
+          role: `the staff of ${visit.place.name} (${visit.place.en}); each [STAGE] message says which staff member you are playing`,
+          vocab,
+        },
+        setup: situation,
+        twists: null,
+        firstTurn: text,
+        schema: CITY_SCHEMA,
+        extraPrompt: visitPrompt,
+        staffName: staff.label,
+        finishLabel: 'Review',
+        doneLabel: 'Close',
+        finishedNotice: 'This step is done. Keep chatting, or tap Review for feedback.',
+        onDone: () => closeTalk(),
+        onTurn: turn => {
+          const who = staffById(room.steps[visit.currentStage].staff);
+          if (who && turn.reply_ja) say(who, { ja: turn.reply_ja }, false);
+          handlePaid(turn);
+        },
+        onSceneFinished: () => stageDone(visit.currentStage, false),
+      });
+      visit.session.setGoal(goal, situation);
+    } else {
+      visit.session.stage(text, { goal, situation, staffName: staff.label });
+    }
+    staff.dir = dirOf(player.x - staff.px, player.y - staff.py, staff.dir);
+    openTalk(staff.label);
+  }
+
+  function handlePaid(turn) {
+    const paid = Math.round(Number(turn.paid_yen) || 0);
+    if (paid > 0 && paid < 200000) {
+      const spent = Math.min(paid, state.yen);
+      addYen(-spent);
+      toast(`Paid ${yenText(spent)} in cash · ${yenText(state.yen)} left`);
+      const s = visit ? visit.session : session;
+      if (s) s.addNotice(`You paid ${yenText(spent)} in cash. ${yenText(state.yen)} left.`);
+    }
+  }
+
+  function stageDone(stepId, skipped) {
+    if (!visit || visit.done.has(stepId)) return;
+    visit.done.add(stepId);
+    const room = visit.room;
+    const st = room.steps[stepId];
+    const s = visit.session;
+    let msg = skipped ? 'Step skipped.' : 'Step done!';
+    if (!skipped) {
+      const task = todaysTasks().find(t => t.place === visit.placeId && t.scenario === st.scenario);
+      if (task && !state.day.done.includes(task.id)) { state.day.done.push(task.id); msg += ' Task done!'; }
+      if (st.stamp && !visit.stamped) {
+        visit.stamped = true;
+        state.stamps[visit.placeId] = (state.stamps[visit.placeId] || 0) + 1;
+        msg += ` Stamp collected: 「${visit.place.stamp}」.`;
+      }
+      persist();
+      refreshHud();
+      toast(msg, 3000);
+    }
+    if (st.basket && visit.basket.length) {
+      visit.basketPaid = true;
+      visit.basket = [];
+      refreshHud();
+    }
+    if (stepId === 'checkin') visit.checkedIn = true;
+    talkSkip.hidden = true;
+
+    const notice = (text, label, fn) => { if (s && !s.ended) s.addNotice(text, fn, label); else fn(); };
+    if (room.flow === 'restaurant') {
+      if (stepId === 'seat') notice(`${msg} Follow the staff to your seat.`, 'Go to my seat', goToSeat);
+      else if (stepId === 'order') { visit.ordered = true; notice(`${msg} Your order is in.`, 'Wait for my food', serveFood); }
+      else if (stepId === 'pay') { visit.paid = true; notice(`${msg} Thank you! You can leave whenever you like.`, 'Leave', () => exitInterior()); }
+    } else if (room.flow === 'ramen') {
+      visit.ordered = true;
+      visit.paid = true;
+      notice(`${msg} The cook starts on your bowl.`, 'Wait for my food', serveFood);
+    } else if (room.flow === 'cafe') {
+      notice(`${msg} Take a seat at any table and your drink will come over.`, 'Find a seat', () => closeTalk());
+    } else {
+      notice(`${msg} Keep talking if you like, tap Review for feedback, or step away.`, 'Step away', () => closeTalk());
+    }
+  }
+
+  function openTalk(who) {
+    talkWho.textContent = `Talking to the ${who}`;
+    if (!talkBody.contains(visit.mount)) talkBody.replaceChildren(visit.mount);
+    talkSkip.hidden = !(visit.currentStage && !visit.done.has(visit.currentStage));
+    talkEl.hidden = false;
+    actionBtn.hidden = true;
+    pauseWorld(true);
+  }
+
+  function closeTalk() {
+    if (talkEl.hidden) return;
+    talkEl.hidden = true;
+    if (window.Voice) Voice.stop();
+    if (sheetEl.hidden && sceneEl.hidden) pauseWorld(false);
+  }
+
+  // ---------- shelves, basket and machines ----------
+
+  function openShelf(groupId) {
+    const g = RI.SHELVES[groupId];
+    const list = el('div', 'shelf-list');
+    const status = el('p', 'sign-note');
+    const updateStatus = () => {
+      const total = visit.basket.reduce((a, b) => a + b.price, 0);
+      status.textContent = visit.basket.length ? `In your basket: ${visit.basket.length} item(s), ¥${total}. Take it to the register to pay.` : 'Tap an item to put it in your basket.';
+    };
+    g.items.forEach(item => {
+      const row = el('button', 'shelf-item');
+      const left = el('div', 'shelf-item-text');
+      left.append(el('div', 'shelf-ja', item.ja), el('div', 'shelf-kana', item.kana), el('div', 'shelf-en', item.en));
+      if (item.note) left.append(el('div', 'shelf-note', item.note));
+      row.append(left, el('div', 'shelf-price', `¥${item.price.toLocaleString('en-US')}`));
+      row.addEventListener('click', () => {
+        visit.basket.push(item);
+        visit.basketPaid = false;
+        refreshHud();
+        updateStatus();
+        row.classList.add('added');
+        setTimeout(() => row.classList.remove('added'), 400);
+      });
+      list.append(row);
+    });
+    updateStatus();
+    openSheet(`${g.title} · ${g.en}`, [list, status]);
+  }
+
+  function showBasket() {
+    if (!visit) return;
+    const list = el('div', 'task-list');
+    const render = () => {
+      list.replaceChildren();
+      if (!visit.basket.length) list.append(el('p', 'sign-note', 'Your basket is empty.'));
+      visit.basket.forEach((item, i) => {
+        const row = el('div', 'task-row');
+        const remove = el('button', 'chip', 'Remove');
+        remove.addEventListener('click', () => { visit.basket.splice(i, 1); refreshHud(); render(); });
+        row.append(el('span', null, `${item.ja} · ¥${item.price}`), el('span', 'chat-spacer'), remove);
+        list.append(row);
+      });
+      const total = visit.basket.reduce((a, b) => a + b.price, 0);
+      if (visit.basket.length) list.append(el('div', 'sign-en', `Total ¥${total.toLocaleString('en-US')} (before tax)`));
+    };
+    render();
+    openSheet('Your basket', [list, el('p', 'sign-note', 'Take your basket to the register and talk to the staff to pay.')]);
+  }
+
+  function openTicketMachine() {
+    const grid = el('div', 'atm-grid ticket-grid');
+    const status = el('div', 'ticket-status');
+    const updateStatus = () => {
+      status.textContent = visit.tickets.length ? `Your tickets: ${visit.tickets.map(t => t.ja).join('、')}` : 'No tickets yet. Most people pick one ラーメン and maybe a topping.';
+    };
+    RI.RAMEN_TICKETS.forEach(t => {
+      const b = el('button', `atm-btn ticket-btn${t.main ? ' main' : ''}`);
+      b.append(el('div', 'ticket-ja', t.ja), el('div', 'ticket-kana', t.kana), el('div', 'ticket-en', t.en), el('div', 'ticket-price', `¥${t.price}`));
+      b.addEventListener('click', () => {
+        if (state.yen < t.price) { status.textContent = 'Not enough cash! There is an ATM at the convenience store.'; return; }
+        addYen(-t.price);
+        visit.tickets.push(t);
+        updateStatus();
+      });
+      grid.append(b);
+    });
+    const readings = el('button', 'chip', 'Show readings');
+    readings.addEventListener('click', () => grid.classList.toggle('show-kana'));
+    updateStatus();
+    const screen = el('div', 'atm-screen ticket-machine');
+    screen.append(el('div', 'atm-title', '食券機 · 現金のみ'), grid);
+    openSheet('食券機 Meal-ticket machine', [
+      screen,
+      readings,
+      status,
+      el('p', 'sign-note', 'Put money in, press the button for what you want, and take the ticket. Then sit down and hand it to the cook. 現金のみ = cash only.'),
+    ]);
+  }
+
+  function openFareMachine() {
+    const grid = el('div', 'atm-grid ticket-grid');
+    const status = el('div', 'ticket-status', 'Pick a destination (行き先, いきさき). Prices are for one adult (大人, おとな).');
+    RI.TRAIN_FARES.forEach(f => {
+      const b = el('button', 'atm-btn ticket-btn');
+      b.append(el('div', 'ticket-ja', f.ja), el('div', 'ticket-kana', f.kana), el('div', 'ticket-en', f.en), el('div', 'ticket-price', `¥${f.price.toLocaleString('en-US')}`));
+      b.addEventListener('click', () => {
+        if (state.yen < f.price) { status.textContent = 'Not enough cash! There is an ATM at the convenience store.'; return; }
+        addYen(-f.price);
+        status.textContent = `きっぷを買いました: a ticket to ${f.ja} (${f.kana}) for ¥${f.price.toLocaleString('en-US')}.`;
+      });
+      grid.append(b);
+    });
+    const readings = el('button', 'chip', 'Show readings');
+    readings.addEventListener('click', () => grid.classList.toggle('show-kana'));
+    const screen = el('div', 'atm-screen');
+    screen.append(el('div', 'atm-title', 'きっぷ · 行き先を選んでください'), grid);
+    openSheet('券売機 Ticket machine', [screen, readings, status]);
+  }
+
 
   // ---------- start ----------
 

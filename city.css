@@ -289,3 +289,85 @@
 .scene-option-title { font-weight: 600; }
 .scene-option-desc { font-size: 0.82rem; color: var(--text-muted); margin-top: 2px; }
 .scene-option-task { display: inline-block; margin-top: 6px; font-size: 0.72rem; padding: 2px 8px; border-radius: 999px; background: var(--tag-bg); color: var(--accent); }
+
+/* Talking to staff inside a building: a panel over the bottom of the room */
+.talk {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 62%;
+  z-index: 8;
+  background: var(--bg);
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.talk[hidden] { display: none; }
+.talk-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 6px;
+  max-width: 640px;
+  width: 100%;
+  margin: 0 auto;
+}
+.talk-who { flex: 1; min-width: 0; font-weight: 700; font-size: 0.95rem; }
+.talk-body {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 0 12px calc(env(safe-area-inset-bottom) + 10px);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.visit-mount { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.talk-body .chat-wrap { height: auto; min-height: 0; flex: 1; }
+@media (min-width: 900px) {
+  .talk { left: auto; right: 16px; bottom: 16px; top: 64px; height: auto; width: 440px; border-radius: 16px; }
+}
+.hud-basket { border: none; cursor: pointer; font: inherit; font-weight: 600; }
+.hud-basket[hidden] { display: none; }
+
+.shelf-list { display: flex; flex-direction: column; gap: 6px; }
+.shelf-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  font-family: inherit;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.shelf-item.added { background: var(--tag-bg); border-color: var(--accent); }
+.shelf-item-text { flex: 1; min-width: 0; }
+.shelf-ja { font: 700 1.1rem "Hiragino Sans", "Noto Sans JP", sans-serif; }
+.shelf-kana { font-size: 0.8rem; color: var(--text-muted); }
+.shelf-en { font-size: 0.85rem; }
+.shelf-note { font-size: 0.75rem; color: var(--text-muted); margin-top: 2px; }
+.shelf-price { font-weight: 700; }
+
+.ticket-machine { background: #f4f1ea; color: #2b2620; }
+.ticket-machine .atm-title { color: #b3261e; }
+.ticket-btn { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 10px 6px; }
+.ticket-btn.main { background: #fff3c4; }
+.ticket-ja { font-size: 1.05rem; }
+.ticket-kana, .ticket-en { display: none; font: 500 0.72rem -apple-system, sans-serif; opacity: 0.8; }
+.ticket-grid.show-kana .ticket-kana, .ticket-grid.show-kana .ticket-en { display: block; }
+.ticket-price { font-size: 0.85rem; color: #b3261e; }
+.ticket-status { font-size: 0.9rem; font-weight: 600; }
+.bath-line { margin-top: 6px; }
+.hud-basket { white-space: nowrap; }
+.hud-btn[hidden] { display: none; }

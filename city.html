@@ -10,8 +10,8 @@
 <meta name="theme-color" content="#2b2620">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="style.css?v=20261214d">
-<link rel="stylesheet" href="city.css?v=20261214d">
+<link rel="stylesheet" href="style.css?v=20261215">
+<link rel="stylesheet" href="city.css?v=20261215">
 </head>
 <body class="city-body">
 
@@ -20,6 +20,7 @@
 <div class="hud">
   <a class="hud-btn" href="index.html" aria-label="Back to the app">&larr;</a>
   <span id="hud-yen" class="hud-pill">¥20,000</span>
+  <button id="hud-basket" class="hud-pill hud-basket" hidden></button>
   <span class="hud-spacer"></span>
   <button id="hud-tasks" class="hud-btn">Tasks</button>
   <button id="hud-map" class="hud-btn">Map</button>
@@ -38,6 +39,15 @@
   </div>
 </div>
 
+<section id="talk" class="talk" hidden>
+  <header class="talk-top">
+    <div id="talk-who" class="talk-who"></div>
+    <button id="talk-skip" class="btn btn-small" hidden>Skip step</button>
+    <button id="talk-close" class="btn btn-small">Step away</button>
+  </header>
+  <div id="talk-body" class="talk-body"></div>
+</section>
+
 <section id="scene" class="scene" hidden>
   <header class="scene-top">
     <div class="scene-heading">
@@ -50,12 +60,13 @@
   <div id="scene-body" class="scene-body"></div>
 </section>
 
-<script src="data.js?v=20261214d"></script>
-<script src="gemini.js?v=20261214d"></script>
-<script src="voice.js?v=20261214d"></script>
-<script src="romaji.js?v=20261214d"></script>
-<script src="convo.js?v=20261214d"></script>
-<script src="city-data.js?v=20261214d"></script>
-<script src="city.js?v=20261214d"></script>
+<script src="data.js?v=20261215"></script>
+<script src="gemini.js?v=20261215"></script>
+<script src="voice.js?v=20261215"></script>
+<script src="romaji.js?v=20261215"></script>
+<script src="convo.js?v=20261215"></script>
+<script src="city-data.js?v=20261215"></script>
+<script src="city-interiors.js?v=20261215"></script>
+<script src="city.js?v=20261215"></script>
 </body>
 </html>

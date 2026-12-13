@@ -713,3 +713,4 @@ body {
 /* Links styled as buttons (city game launch, links between pages) */
 a.btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
 .city-card { border-color: var(--accent); }
+.bubble.notice .notice-action { display: block; margin: 8px auto 0; }

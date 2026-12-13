@@ -151,7 +151,7 @@ window.Convo = (() => {
   function buildSystemPrompt(scenario, levelKey, setup, twists, extra = '') {
     const lvl = LEVELS[levelKey] || LEVELS.beginner;
     const setupBlock = setup ? `LEARNER'S SITUATION (the learner can see this): ${setup}\n` : '';
-    const twistBlock = twists.length
+    const twistBlock = twists === null ? '' : twists.length
       ? `\nREAL LIFE IS NOT ALWAYS SMOOTH. During this conversation, bring in ${twists.length === 1 ? 'this realistic problem' : 'these realistic problems, one at a time,'} at a natural moment. Only use it in your very first line if it naturally belongs there (for example the restaurant is full). Adapt the details to the learner's situation:\n${twists.map(t => `- ${t}`).join('\n')}\nReact the way real staff in Japan would: apologise politely (for example 申し訳ございません), explain briefly, and offer realistic alternatives. Let the learner work out what to do; do not solve it for them. Never say the problem was planned.\n`
       : '\nThis time everything goes smoothly: no problems or surprises.\n';
     const vocab = (scenario.vocab || []).map(w => {
@@ -219,7 +219,9 @@ RULES
       scenario,
       level: lvl,
       setup: opts.setup || '',
-      system: buildSystemPrompt(scenario, lvl, opts.setup || '', opts.twists || [], opts.extraPrompt ? opts.extraPrompt() : ''),
+      system: buildSystemPrompt(scenario, lvl, opts.setup || '', opts.twists === null ? null : (opts.twists || []), opts.extraPrompt ? opts.extraPrompt() : ''),
+      staffName: opts.staffName || 'staff',
+      queued: null,
       history: [],
       busy: false,
       lastTurn: null,
@@ -235,13 +237,8 @@ RULES
       opts.mount.replaceChildren();
 
       const wrap = el('div', 'chat-wrap');
-      const goal = el('div', 'chat-goal');
-      goal.append(el('b', null, 'Goal: '), scenario.goal);
-      if (s.setup) {
-        const situation = el('div', 'chat-situation');
-        situation.append(el('b', null, 'Your situation: '), s.setup);
-        goal.append(situation);
-      }
+      s.goalEl = el('div', 'chat-goal');
+      setGoal(scenario.goal, s.setup);
 
       s.log = el('div', 'chat-log');
 
@@ -264,9 +261,18 @@ RULES
 
       s.composer = el('div', 'composer');
 
-      wrap.append(goal, s.log, actions, s.composer);
+      wrap.append(s.goalEl, s.log, actions, s.composer);
       opts.mount.append(wrap);
       renderComposer();
+    }
+
+    function setGoal(goalText, situationText) {
+      s.goalEl.replaceChildren(el('b', null, 'Goal: '), goalText || '');
+      if (situationText) {
+        const situation = el('div', 'chat-situation');
+        situation.append(el('b', null, 'Your situation: '), situationText);
+        s.goalEl.append(situation);
+      }
     }
 
     function setBusy(busy) {
@@ -284,7 +290,7 @@ RULES
       if (s.ended) return;
       if (mode === 'type') { renderType(); return; }
       if (s.busy || !s.lastTurn) {
-        s.composer.append(el('div', 'composer-empty', `Waiting for the ${opts.staffName || 'staff'}…`));
+        s.composer.append(el('div', 'composer-empty', `Waiting for the ${s.staffName}…`));
         return;
       }
       if (mode === 'choose') renderChoose(); else renderBuild();
@@ -523,10 +529,10 @@ RULES
       scrollDown();
     }
 
-    function addNotice(text, retry) {
+    function addNotice(text, retry, label = 'Retry') {
       const note = el('div', 'bubble notice', text);
       if (retry) {
-        const btn = el('button', 'chip', 'Retry');
+        const btn = el('button', label === 'Retry' ? 'chip' : 'btn btn-primary btn-small notice-action', label);
         btn.addEventListener('click', () => { note.remove(); retry(); });
         note.append(btn);
       }
@@ -605,7 +611,23 @@ RULES
         addNotice(message, hidden ? () => sendTurn(text, true) : null);
       } finally {
         if (!s.stopped) setBusy(false);
+        if (!s.stopped && s.queued) {
+          const next = s.queued;
+          s.queued = null;
+          sendTurn(next, true);
+        }
       }
+    }
+
+    // Moves a multi-step visit on to its next step: a hidden game message that sets the scene.
+    function stage(text, info = {}) {
+      if (s.stopped || s.ended) return;
+      s.finishedScene = false;
+      s.briefed = false;
+      if (info.staffName) s.staffName = info.staffName;
+      if (info.goal !== undefined) setGoal(info.goal, info.situation);
+      if (s.busy) { s.queued = text; return; }
+      sendTurn(text, true);
     }
 
     function submit() {
@@ -621,7 +643,7 @@ RULES
     function showHint() {
       const hint = naturalChoice(s.lastTurn);
       if (!hint) {
-        addNotice(`No hint yet. Wait for the ${opts.staffName || 'staff'} to speak first.`);
+        addNotice(`No hint yet. Wait for the ${s.staffName} to speak first.`);
         return;
       }
       const bubble = el('div', 'bubble hint');
@@ -721,6 +743,8 @@ RULES
     const api = {
       state: s,
       addNotice,
+      stage,
+      setGoal,
       finish,
       stop,
       get busy() { return s.busy; },
@@ -730,7 +754,7 @@ RULES
     };
 
     render();
-    sendTurn(FIRST_TURN, true);
+    sendTurn(opts.firstTurn || FIRST_TURN, true);
     return api;
   }
 
