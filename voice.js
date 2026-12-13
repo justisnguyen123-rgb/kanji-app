@@ -105,12 +105,30 @@ window.Voice = (() => {
 
   // ---- device voice ----
 
+  // iPhone names a downloaded voice the same as the basic one ("Kyoko"); only the voiceURI says
+  // whether it is the Enhanced or Premium download, so check both.
+  function voiceQuality(v) {
+    const id = `${v.name} ${v.voiceURI || ''}`;
+    if (/premium/i.test(id)) return 'Premium';
+    if (/enhanced/i.test(id)) return 'Enhanced';
+    if (/neural|natural|siri/i.test(id)) return 'Natural';
+    return '';
+  }
+
   function voiceScore(v) {
     let score = 0;
+    const quality = voiceQuality(v);
+    if (quality === 'Premium') score += 6;
+    else if (quality) score += 4;
     if (/google/i.test(v.name)) score += 5;
-    if (/enhanced|premium|neural|natural|siri/i.test(v.name)) score += 4;
     if (v.localService === false) score += 1;
     return score;
+  }
+
+  function voiceLabel(v) {
+    const quality = voiceQuality(v);
+    const name = quality && !new RegExp(quality, 'i').test(v.name) ? `${v.name} (${quality})` : v.name;
+    return `${name}${v.localService === false ? ' (online)' : ''}`;
   }
 
   function japaneseVoices() {
@@ -361,7 +379,7 @@ window.Voice = (() => {
       const select = el('select', 'pr-select');
       const chosen = deviceVoice();
       voices.forEach(v => {
-        const opt = el('option', null, `${v.name}${v.localService === false ? ' (online)' : ''}`);
+        const opt = el('option', null, voiceLabel(v));
         opt.value = v.voiceURI;
         opt.selected = chosen && v.voiceURI === chosen.voiceURI;
         select.append(opt);
@@ -374,7 +392,7 @@ window.Voice = (() => {
       row.append(controls);
       device.append(row, diag.line);
     }
-    device.append(el('p', 'pr-fine', 'For a clearer phone voice: on iPhone, go to Settings → Accessibility → Spoken Content → Voices → Japanese and download an Enhanced or Premium voice. On Android, update “Speech Services by Google” and download its Japanese voice. Also check your media volume is up.'));
+    device.append(el('p', 'pr-fine', 'Pick the voice here — the app chooses its own voice, so the phone’s default voice setting doesn’t change it. For a clearer voice: on iPhone, go to Settings → Accessibility → Spoken Content → Voices → Japanese and download an Enhanced or Premium voice. On Android, update “Speech Services by Google” and download its Japanese voice. A newly downloaded voice only shows up here after you fully close this app or Safari/Chrome (swipe it away) and open it again.'));
 
     body.append(natural, speed, device);
   }
