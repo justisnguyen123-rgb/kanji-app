@@ -2,6 +2,14 @@
   const App = window.KanjiApp;
 
   const LEVEL_STORE = 'kc_level';
+  const SURPRISE_STORE = 'kc_surprises';
+
+  // How many of a scenario's twists the AI brings into one conversation.
+  const SURPRISES = {
+    off: { label: 'Off', count: 0 },
+    some: { label: 'Some', count: 1 },
+    lots: { label: 'Lots', count: 2 },
+  };
   const MODE_STORE = 'kc_reply_mode';
   const INPUT_STORE = 'kc_input_lang';
   const LEGACY_ROMAJI_STORE = 'kc_romaji';
@@ -16,13 +24,13 @@
     },
     intermediate: {
       label: 'Intermediate',
-      prompt: 'Intermediate (about JLPT N4-N3). Use natural staff speech with some variety, and add a small complication when it fits (for example an item is sold out, or there is a wait).',
+      prompt: 'Intermediate (about JLPT N4-N3). Use natural staff speech with some variety.',
       lines: '1-3 sentences',
     },
   };
 
   const FIRST_TURN = 'Begin the scene now with your first line in character, and fill the briefing. There is no learner message yet, so correction.needed must be false.';
-  const SUMMARY_PROMPT = 'The practice is over. Ignore the role-play fields and fill the summary schema instead: briefly say how I did, what went well, what to review (with the better Japanese), and the useful new words from this conversation.';
+  const SUMMARY_PROMPT = 'The practice is over. Ignore the role-play fields and fill the summary schema instead: briefly say how I did, including how I handled any problems or surprises that came up, what went well, what to review (with the better Japanese), and the useful new words from this conversation.';
 
   const str = { type: 'STRING' };
 
@@ -104,8 +112,12 @@
 
   let chat = null;
 
-  function buildSystemPrompt(scenario, levelKey) {
+  function buildSystemPrompt(scenario, levelKey, setup, twists) {
     const level = LEVELS[levelKey];
+    const setupBlock = setup ? `LEARNER'S SITUATION (the learner can see this): ${setup}\n` : '';
+    const twistBlock = twists.length
+      ? `\nREAL LIFE IS NOT ALWAYS SMOOTH. During this conversation, bring in ${twists.length === 1 ? 'this realistic problem' : 'these realistic problems, one at a time,'} at a natural moment. Only use it in your very first line if it naturally belongs there (for example the restaurant is full). Adapt the details to the learner's situation:\n${twists.map(t => `- ${t}`).join('\n')}\nReact the way real staff in Japan would: apologise politely (for example 申し訳ございません), explain briefly, and offer realistic alternatives. Let the learner work out what to do; do not solve it for them. Never say the problem was planned.\n`
+      : '\nThis time everything goes smoothly: no problems or surprises.\n';
     const vocab = scenario.vocab.map(w => {
       const card = App.wordMap[w];
       return card ? `${w} (${card.kana}) = ${card.meaning}` : w;
@@ -121,10 +133,10 @@
 
 SCENE: ${scenario.setting}
 LEARNER'S GOAL: ${scenario.goal}
-YOUR ROLE: ${scenario.role}. Stay in character and speak the natural, polite Japanese that this person really uses with customers or visitors in Japan, including the standard set phrases of the situation.
+${setupBlock}YOUR ROLE: ${scenario.role}. Stay in character and speak the natural, polite Japanese that this person really uses with customers or visitors in Japan, including the standard set phrases of the situation.
 
 LEVEL: ${level.prompt}
-${vocabBlock}${focusBlock}
+${twistBlock}${vocabBlock}${focusBlock}
 RULES
 - Keep each of your lines to ${level.lines}. Ask only one thing at a time.
 - reply_ja: normal Japanese with kanji where natural. reply_kana: the complete reading in kana only (no kanji, no romaji). reply_en: a natural English translation.
@@ -260,6 +272,21 @@ RULES
     });
     levelRow.append(seg);
 
+    const surpriseRow = el('div', 'pr-row');
+    surpriseRow.append(el('span', 'pr-label', 'Surprises'));
+    const surpriseSeg = el('div', 'pr-seg');
+    const currentSurprise = surpriseLevel();
+    Object.entries(SURPRISES).forEach(([key, opt]) => {
+      const btn = el('button', `btn pr-seg-btn${key === currentSurprise ? ' active' : ''}`, opt.label);
+      btn.addEventListener('click', () => {
+        save(SURPRISE_STORE, key);
+        surpriseSeg.querySelectorAll('.pr-seg-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+      });
+      surpriseSeg.append(btn);
+    });
+    surpriseRow.append(surpriseSeg);
+
     const modelRow = el('div', 'pr-row');
     modelRow.append(el('span', 'pr-label', 'Model'));
     const select = el('select', 'pr-select');
@@ -290,8 +317,13 @@ RULES
     voiceBtn.addEventListener('click', () => Voice.openSettings('practice'));
     voiceRow.append(voiceBtn);
 
-    card.append(levelRow, modelRow, voiceRow, keyRow);
+    card.append(levelRow, surpriseRow, modelRow, voiceRow, keyRow);
     return card;
+  }
+
+  function surpriseLevel() {
+    const saved = load(SURPRISE_STORE, 'some');
+    return SURPRISES[saved] ? saved : 'some';
   }
 
   // ---- chat screen ----
@@ -300,10 +332,14 @@ RULES
 
   function startScenario(scenario) {
     const level = load(LEVEL_STORE, 'beginner');
+    const setups = scenario.setups || [];
+    const setup = setups.length ? setups[Math.floor(Math.random() * setups.length)] : '';
+    const twists = shuffled(scenario.twists || []).slice(0, SURPRISES[surpriseLevel()].count);
     chat = {
       scenario,
       level,
-      system: buildSystemPrompt(scenario, level),
+      setup,
+      system: buildSystemPrompt(scenario, level, setup, twists),
       history: [],
       busy: false,
       lastTurn: null,
@@ -343,6 +379,11 @@ RULES
     const wrap = el('div', 'chat-wrap');
     const goal = el('div', 'chat-goal');
     goal.append(el('b', null, 'Goal: '), chat.scenario.goal);
+    if (chat.setup) {
+      const situation = el('div', 'chat-situation');
+      situation.append(el('b', null, 'Your situation: '), chat.setup);
+      goal.append(situation);
+    }
 
     chat.log = el('div', 'chat-log');
 

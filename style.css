@@ -708,3 +708,4 @@ body {
 .voice-status[hidden] { display: none; }
 .voice-diag { font-size: 0.8rem; color: var(--accent); min-height: 1em; line-height: 1.4; }
 .voice-diag:empty { display: none; }
+.chat-situation { margin-top: 4px; color: var(--text); }
