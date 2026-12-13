@@ -1,9 +1,7 @@
-// The city game: walk around さくら町, read signs, talk to people and enter places.
+// The city game: walk around さくら町 (and, by train, あさひ町), read signs, talk to people and enter places.
 (() => {
-  const C = window.CITY;
+  const AREAS = window.CITY_AREAS;
   const T = 16;
-  const WPX = C.W * T;
-  const HPX = C.H * T;
   const { el, load, save } = Convo;
 
   // ---------- saved progress ----------
@@ -34,6 +32,13 @@
     try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { /* storage blocked */ }
   }
 
+  // Which neighbourhood you are in. The train switches it (and reloads the page).
+  const AREA_ID = AREAS[state.area] ? state.area : 'sakura';
+  const C = AREAS[AREA_ID];
+  const WPX = C.W * T;
+  const HPX = C.H * T;
+  document.title = `${C.NAME} · Kanji Cards`;
+
   function todaysTasks() {
     const n = dayNumber();
     const pool = [...C.TASKS];
@@ -58,7 +63,7 @@
     for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) solid[y][x] = true;
   });
   C.TREES.forEach(([x, y]) => { solid[y][x] = true; });
-  C.PROPS.forEach(p => { if (p.solid) solid[p.y][p.x] = true; });
+  C.PROPS.forEach(p => { if (p.solid) for (let i = 0; i < (p.w || 1); i++) solid[p.y][p.x + i] = true; });
 
   function gateOpen() { return !!state.day.gate; }
   function isSolidTile(tx, ty) {
@@ -122,10 +127,11 @@
           rect(ctx, X + Math.floor(r * 15), Y + Math.floor(hash(y + i, x - i) * 15), 1, 1, r > 0.5 ? '#63666c' : '#53565b');
         }
         // Lane markings: white dashed centre line, solid edge lines.
-        const horizontal = isRoad(x - 1, y) && isRoad(x + 1, y) && !(isRoad(x, y - 1) && isRoad(x, y + 1) && (x === 23 || x === 24));
+        const horizontal = isRoad(x - 1, y) && isRoad(x + 1, y) && !(isRoad(x, y - 1) && isRoad(x, y + 1));
         if (t === 'R') {
-          if ((y === 9 || y === 19) && x % 2 === 0 && !(x === 23 || x === 24)) rect(ctx, X + 2, Y + 15, 10, 1, '#f2f2f2');
-          if ((x === 23) && y > 11 && y % 2 === 0) rect(ctx, X + 15, Y + 2, 1, 10, '#f2f2f2');
+          // Centre lines sit between the two lanes of a two-tile road, but not across junctions.
+          if (!isRoad(x, y - 1) && isRoad(x, y + 1) && !isRoad(x, y + 2) && x % 2 === 0) rect(ctx, X + 2, Y + 15, 10, 1, '#f2f2f2');
+          if (!isRoad(x - 1, y) && isRoad(x + 1, y) && !isRoad(x + 2, y) && y % 2 === 0) rect(ctx, X + 15, Y + 2, 1, 10, '#f2f2f2');
           if (!isRoad(x, y - 1) && horizontal) rect(ctx, X, Y + 1, T, 1, '#e6e6e6');
           if (!isRoad(x, y + 1) && horizontal) rect(ctx, X, Y + 14, T, 1, '#e6e6e6');
         }
@@ -135,9 +141,21 @@
       }
       case 'L':
         rect(ctx, X, Y, T, T, '#6b6e74');
-        if (y === 12) rect(ctx, X, Y, 1, T, '#e6e6e6');
-        if (y === 12) rect(ctx, X, Y + 15, T, 1, '#e6e6e6');
+        if (!ground[y - 1] || ground[y - 1][x] !== 'L') {
+          rect(ctx, X, Y, 1, T, '#e6e6e6');
+          rect(ctx, X, Y + 15, T, 1, '#e6e6e6');
+        }
         break;
+      case 'A': {
+        // Covered shopping arcade: patterned tiles, a shadow under the shopfronts.
+        rect(ctx, X, Y, T, T, '#e9dcc3');
+        rect(ctx, X, Y, T, 1, '#d6c6a8');
+        rect(ctx, X, Y, 1, T, '#d6c6a8');
+        if ((x + y) % 2 === 0) { rect(ctx, X + 6, Y + 6, 4, 4, '#c98a6a'); rect(ctx, X + 7, Y + 5, 2, 6, '#c98a6a'); }
+        const above = ground[y - 1] && ground[y - 1][x];
+        if (above && above !== 'A') rect(ctx, X, Y, T, 3, 'rgba(0,0,0,0.12)');
+        break;
+      }
       case 'G': {
         const c = SEASON === 'winter' ? '#9bb07a' : SEASON === 'autumn' ? '#a3b06a' : '#8fbf6a';
         rect(ctx, X, Y, T, T, c);
@@ -147,7 +165,10 @@
       case 'K':
         rect(ctx, X, Y, T, T, '#d8cfb8');
         for (let i = 0; i < 8; i++) rect(ctx, X + Math.floor(hash(x * 3 + i, y) * 15), Y + Math.floor(hash(y * 5 + i, x) * 15), 1, 1, '#b9ad93');
-        if (x === 37 || x === 38) rect(ctx, X + 1, Y, 14, T, '#c7c0ae');
+        if (t === 'Kp') {
+          rect(ctx, X + 1, Y, 14, T, '#c7c0ae');
+          rect(ctx, X + 1, Y + 7, 14, 1, '#b3ab97');
+        }
         break;
       case 'T':
         rect(ctx, X, Y, T, T, '#8f8576');
@@ -165,15 +186,15 @@
         rect(ctx, X, Y, T, T, '#4a8dbd');
         if (hash(x, y) > 0.5) rect(ctx, X + 3, Y + 6, 6, 1, '#7fb5dc');
         if (hash(y, x) > 0.6) rect(ctx, X + 8, Y + 11, 5, 1, '#7fb5dc');
-        if (y === 29) { rect(ctx, X, Y, T, 4, '#9a978e'); rect(ctx, X, Y + 4, T, 1, '#6f6c64'); }
+        if (ground[y - 1] && !'wD'.includes(ground[y - 1][x][0])) { rect(ctx, X, Y, T, 4, '#9a978e'); rect(ctx, X, Y + 4, T, 1, '#6f6c64'); }
         break;
       }
       case 'D':
         rect(ctx, X, Y, T, T, '#bdb7ab');
         rect(ctx, X, Y + 15, T, 1, '#aaa497');
-        if (x === 22) { rect(ctx, X, Y, 3, T, '#8c8679'); rect(ctx, X + 1, Y, 1, T, '#d6d0c4'); }
-        if (x === 25) { rect(ctx, X + 13, Y, 3, T, '#8c8679'); rect(ctx, X + 14, Y, 1, T, '#d6d0c4'); }
-        if (x === 23 || x === 24) rect(ctx, X, Y, T, T, '#6a6d72');
+        if (ground[y][x - 1] && ground[y][x - 1][0] !== 'D') { rect(ctx, X, Y, 3, T, '#8c8679'); rect(ctx, X + 1, Y, 1, T, '#d6d0c4'); }
+        if (ground[y][x + 1] && ground[y][x + 1][0] !== 'D') { rect(ctx, X + 13, Y, 3, T, '#8c8679'); rect(ctx, X + 14, Y, 1, T, '#d6d0c4'); }
+        if (t === 'Dr') rect(ctx, X, Y, T, T, '#6a6d72');
         break;
       case 'F':
         rect(ctx, X, Y, T, T, '#efe9dc');
@@ -281,13 +302,18 @@
   }
 
   const FACADE = 30;
+  function facadeHeight(b) {
+    if (b.style === 'booth') return 22;
+    if (b.style === 'hall' || b.style === 'shrine') return 26;
+    return FACADE;
+  }
 
   function drawBuilding(ctx, b) {
     const X = b.x * T;
     const Y = b.y * T;
     const w = b.w * T;
     const h = b.h * T;
-    const fh = b.style === 'booth' ? 22 : b.style === 'hall' ? 26 : FACADE;
+    const fh = facadeHeight(b);
     const roofH = h - fh;
     const ft = Y + roofH; // facade top
     const bottom = Y + h;
@@ -333,14 +359,19 @@
         acUnit(ctx, X + 10, Y + 20); acUnit(ctx, X + w - 20, Y + 20);
         wall('#e3d9c4', '#8c7f69');
         rect(ctx, X, ft, w, 4, '#c9bca2');
-        windowRow(ctx, X, ft + 7, w, xx => xx > 23 * T - 20 && xx < 25 * T + 8);
-        rect(ctx, 23 * T - 4, bottom - 20, 40, 20, '#59646d');
-        doorAt(ctx, b, 'glass');
-        // Clock above the entrance.
-        rect(ctx, 24 * T - 4, ft - 9, 8, 8, '#ffffff');
-        rect(ctx, 24 * T - 4, ft - 9, 8, 1, '#333');
-        rect(ctx, 24 * T, ft - 7, 1, 3, '#333');
-        rect(ctx, 24 * T, ft - 5, 2, 1, '#333');
+        {
+          const d0 = b.door[0] * T;
+          const dw = b.door.length * T;
+          windowRow(ctx, X, ft + 7, w, xx => xx > d0 - 20 && xx < d0 + dw + 8);
+          rect(ctx, d0 - 4, bottom - 20, dw + 8, 20, '#59646d');
+          doorAt(ctx, b, 'glass');
+          // Clock above the entrance.
+          const cx = d0 + dw / 2;
+          rect(ctx, cx - 4, ft - 9, 8, 8, '#ffffff');
+          rect(ctx, cx - 4, ft - 9, 8, 1, '#333');
+          rect(ctx, cx, ft - 7, 1, 3, '#333');
+          rect(ctx, cx, ft - 5, 2, 1, '#333');
+        }
         break;
       case 'cafe':
         roof(ctx, X, Y, w, roofH, 'brown');
@@ -396,7 +427,7 @@
         for (let xx = X + 72; xx < X + 98; xx += 4) rect(ctx, xx, ft + 9, 1, 10, '#3b2618');
         doorAt(ctx, b, 'slide');
         noren(ctx, b, '#1d2f4f');
-        lantern(ctx, 11 * T + 3, ft + 7);
+        lantern(ctx, (b.door[0] + 1) * T + 3, ft + 7);
         break;
       case 'sushi':
         roof(ctx, X, Y, w, roofH, 'kawara');
@@ -417,8 +448,8 @@
         rect(ctx, X + 39, ft + 9, 16, 10, '#a9cbe0');
         doorAt(ctx, b, 'glass');
         // Red lamp: the sign of every kōban.
-        rect(ctx, 27 * T + 5, Y + roofH - 9, 6, 6, '#e32b2b');
-        rect(ctx, 27 * T + 6, Y + roofH - 8, 2, 2, '#ff8a8a');
+        rect(ctx, b.door[0] * T + 5, Y + roofH - 9, 6, 6, '#e32b2b');
+        rect(ctx, b.door[0] * T + 6, Y + roofH - 8, 2, 2, '#ff8a8a');
         break;
       case 'souvenir':
         roof(ctx, X, Y, w, roofH, 'red');
@@ -472,6 +503,154 @@
         rect(ctx, X + 46, bottom - 6, 36, 6, '#b5ad9c');
         rect(ctx, X + 48, bottom - 3, 32, 3, '#9e9584');
         break;
+      case 'post':
+        roof(ctx, X, Y, w, roofH, 'flat');
+        acUnit(ctx, X + 8, Y + 8); acUnit(ctx, X + w - 18, Y + 12);
+        wall('#f4f2ec', '#8a8578');
+        rect(ctx, X, ft, w, 3, '#d62828');
+        windowRow(ctx, X, ft + 8, w, xx => Math.abs(xx - b.door[0] * T) < 12);
+        doorAt(ctx, b, 'glass');
+        // 〒 emblem on the roof edge.
+        rect(ctx, X + 6, ft - 12, 10, 10, '#d62828');
+        rect(ctx, X + 8, ft - 10, 6, 1, '#ffffff'); rect(ctx, X + 8, ft - 8, 6, 1, '#ffffff'); rect(ctx, X + 10, ft - 8, 2, 5, '#ffffff');
+        break;
+      case 'karaoke':
+        roof(ctx, X, Y, w, roofH, 'flatDark');
+        acUnit(ctx, X + 8, Y + 6); acUnit(ctx, X + 30, Y + 6); acUnit(ctx, X + 60, Y + 14);
+        wall('#3b2357', '#1c1030');
+        rect(ctx, X, ft + 1, w, 2, '#ff4fa3');
+        rect(ctx, X, ft + 4, w, 1, '#ffe14d');
+        for (let xx = X + 4; xx + 12 <= X + w - 2; xx += 16) {
+          if (Math.abs(xx - b.door[0] * T) < 14) continue;
+          rect(ctx, xx, ft + 9, 12, 10, '#1c1030');
+          rect(ctx, xx + 1, ft + 10, 10, 8, '#e88fd0');
+          rect(ctx, xx + 4, ft + 12, 2, 4, '#3b2357'); rect(ctx, xx + 4, ft + 12, 4, 1, '#3b2357');
+        }
+        doorAt(ctx, b, 'glass');
+        break;
+      case 'okonomiyaki':
+        roof(ctx, X, Y, w, roofH, 'kawaraDark');
+        wall('#4a3222', '#24180f');
+        for (let xx = X + 2; xx < X + w; xx += 4) rect(ctx, xx, ft + 6, 1, fh - 9, '#3a2618');
+        rect(ctx, X + 52, ft + 8, 36, 13, '#24180f');
+        rect(ctx, X + 53, ft + 9, 34, 11, '#f2b35c');
+        rect(ctx, X + 57, ft + 14, 10, 4, '#a8642e'); rect(ctx, X + 72, ft + 13, 10, 5, '#a8642e');
+        doorAt(ctx, b, 'slide');
+        noren(ctx, b, '#7a3a1a');
+        lantern(ctx, (b.door[0] + 1) * T + 3, ft + 7);
+        break;
+      case 'stand': {
+        roof(ctx, X, Y, w, roofH, 'flatWarm');
+        wall('#efe6d2', '#8a7b66');
+        for (let xx = X; xx < X + w; xx += 6) { rect(ctx, xx, ft, 3, 7, b.color); rect(ctx, xx + 3, ft, 3, 7, '#ffffff'); }
+        rect(ctx, X, ft + 7, w, 1, '#5a4a3a');
+        rect(ctx, X + 3, ft + 9, w - 6, 14, '#2b211a');
+        drawPerson(ctx, X + w / 2, ft + 22, 'down', 0, { top: '#ffffff', bottom: '#2b2b2b', hair: '#1a1a1a', apron: b.color, cap: '#ffffff' });
+        rect(ctx, X + 2, ft + 19, w - 4, 6, '#b07a45');
+        rect(ctx, X + 2, ft + 19, w - 4, 1, '#d29a62');
+        rect(ctx, X + 5, ft + 17, w - 10, 3, '#3a3a3a');
+        for (let xx = X + 6; xx < X + w - 6; xx += 4) rect(ctx, xx, ft + 17, 2, 2, b.color === '#c8321f' ? '#d9a441' : '#c98a3a');
+        // Steam.
+        rect(ctx, X + 12, ft + 11, 1, 3, 'rgba(255,255,255,0.6)'); rect(ctx, X + 30, ft + 10, 1, 4, 'rgba(255,255,255,0.6)');
+        break;
+      }
+      case 'hyakuen':
+        roof(ctx, X, Y, w, roofH, 'flat');
+        acUnit(ctx, X + 6, Y + 8); acUnit(ctx, X + 64, Y + 10);
+        wall('#fff7ec', '#9a8a76');
+        rect(ctx, X, ft, w, 4, '#f28c28');
+        rect(ctx, X + 3, ft + 8, w - 6, bottom - ft - 11, '#6a7780');
+        rect(ctx, X + 4, ft + 9, w - 8, bottom - ft - 13, '#cfe3ee');
+        for (let yy = ft + 11; yy < bottom - 6; yy += 5) for (let xx = X + 6; xx < X + w - 6; xx += 4) rect(ctx, xx, yy, 3, 3, ['#e05d44', '#f2c230', '#5aa64a', '#6aa0d6', '#e88fb0', '#ffffff'][Math.floor(hash(xx, yy) * 6)]);
+        doorAt(ctx, b, 'glass');
+        break;
+      case 'yaoya':
+        roof(ctx, X, Y, w, roofH, 'kawara');
+        wall('#e9e1d2', '#7a6a58');
+        for (let xx = X; xx < X + w; xx += 6) { rect(ctx, xx, ft, 3, 6, '#3f7a3a'); rect(ctx, xx + 3, ft, 3, 6, '#ffffff'); }
+        rect(ctx, X + 2, ft + 8, w - 4, 10, '#2b211a');
+        // Crates of produce tilted out onto the street.
+        [['#e05d44', '#c8402a'], ['#5aa64a', '#3f7a3a'], ['#f28c28', '#d9701e'], ['#f2d23a', '#d4b21e'], ['#8a3a8a', '#6a2a6a']].forEach(([c1, c2], i) => {
+          const xx = X + 3 + i * 12;
+          if (xx + 10 > X + w - 2) return;
+          rect(ctx, xx, bottom - 12, 11, 9, '#a5835f');
+          for (let j = 0; j < 3; j++) rect(ctx, xx + 1 + j * 3, bottom - 12, 3, 3, j % 2 ? c2 : c1);
+          rect(ctx, xx + 1, bottom - 9, 9, 1, '#7a5a40');
+        });
+        break;
+      case 'clothes':
+        roof(ctx, X, Y, w, roofH, 'flat');
+        acUnit(ctx, X + 10, Y + 8);
+        wall('#ffffff', '#b5446e');
+        rect(ctx, X, ft, w, 3, '#b5446e');
+        [X + 6, X + 64].forEach(wx => {
+          rect(ctx, wx, ft + 7, 24, 18, '#6a7780');
+          rect(ctx, wx + 1, ft + 8, 22, 16, '#f6eef2');
+          [['#e88fb0', 4], ['#6aa0d6', 12]].forEach(([c, dx]) => {
+            rect(ctx, wx + dx + 1, ft + 10, 4, 3, '#f1c9a5');
+            rect(ctx, wx + dx, ft + 13, 6, 7, c);
+            rect(ctx, wx + dx + 1, ft + 20, 1, 4, '#888'); rect(ctx, wx + dx + 4, ft + 20, 1, 4, '#888');
+          });
+        });
+        doorAt(ctx, b, 'glass');
+        break;
+      case 'sakanaya':
+        roof(ctx, X, Y, w, roofH, 'kawara');
+        wall('#e9e1d2', '#5a6a7a');
+        for (let xx = X; xx < X + w; xx += 6) { rect(ctx, xx, ft, 3, 6, '#1d3f8f'); rect(ctx, xx + 3, ft, 3, 6, '#ffffff'); }
+        rect(ctx, X + 2, ft + 8, w - 4, 9, '#2b2b2b');
+        rect(ctx, X + 3, bottom - 12, w - 6, 9, '#e4f2f8');
+        for (let xx = X + 5; xx < X + w - 10; xx += 9) {
+          rect(ctx, xx, bottom - 10, 7, 3, '#8fa9bb');
+          rect(ctx, xx + 7, bottom - 11, 2, 5, '#6d8394');
+          rect(ctx, xx + 1, bottom - 10, 1, 1, '#1a1a1a');
+        }
+        rect(ctx, X + 3, bottom - 4, w - 6, 1, '#9ab0bc');
+        break;
+      case 'ryokan':
+        roof(ctx, X, Y, w, roofH, 'kawaraDark');
+        rect(ctx, X - 2, Y + roofH - 4, w + 4, 3, '#262a2e');
+        wall('#5a4330', '#2b1f15');
+        for (let xx = X + 3; xx < X + w - 3; xx += 3) rect(ctx, xx, ft + 6, 1, 12, '#3a2a1c');
+        rect(ctx, X + 3, ft + 6, w - 6, 1, '#3a2a1c'); rect(ctx, X + 3, ft + 12, w - 6, 1, '#3a2a1c');
+        rect(ctx, X + 12, ft + 8, 30, 8, '#f2d7a0');
+        rect(ctx, X + w - 42, ft + 8, 30, 8, '#f2d7a0');
+        doorAt(ctx, b, 'slide');
+        noren(ctx, b, '#1d2f4f');
+        // Stepping stones and a little stone lantern by the entrance.
+        rect(ctx, b.door[0] * T - 14, bottom - 7, 8, 7, '#8a877e'); rect(ctx, b.door[0] * T - 12, bottom - 12, 4, 5, '#b0aa9e');
+        break;
+      case 'wagashi':
+        roof(ctx, X, Y, w, roofH, 'kawara');
+        wall('#f3e8d2', '#7a5a40');
+        rect(ctx, X, ft, w, 2, '#5a3a5a');
+        rect(ctx, X + 8, ft + 8, 40, 14, '#5a4128');
+        rect(ctx, X + 9, ft + 9, 38, 12, '#fff8ec');
+        for (let i = 0; i < 6; i++) rect(ctx, X + 11 + i * 6, ft + 14, 4, 4, ['#f4b6c8', '#7a9a5a', '#5a3a2a', '#ffffff', '#f2d23a', '#a8452f'][i]);
+        rect(ctx, X + 64, bottom - 17, 16, 17, '#3b2a1d');
+        for (let i = 0; i < 3; i++) rect(ctx, X + 65 + i * 5, bottom - 17, 4, 9, '#5a3a5a');
+        break;
+      case 'shrine': {
+        roof(ctx, X, Y, w, roofH, 'green');
+        rect(ctx, X - 3, Y + roofH - 4, w + 6, 4, '#4a6a45');
+        rect(ctx, X + 4, Y + 2, w - 8, 2, '#c9a54a');
+        // Crossed roof beams (chigi) at each end.
+        rect(ctx, X + 2, Y - 4, 2, 8, '#3a2416'); rect(ctx, X + 6, Y - 4, 2, 8, '#3a2416');
+        rect(ctx, X + w - 8, Y - 4, 2, 8, '#3a2416'); rect(ctx, X + w - 4, Y - 4, 2, 8, '#3a2416');
+        wall('#f6efe0', '#3a2416');
+        for (let xx = X + 2; xx < X + w - 2; xx += 20) rect(ctx, xx, ft, 4, fh, '#c0392b');
+        rect(ctx, X + w - 6, ft, 4, fh, '#c0392b');
+        rect(ctx, X, ft, w, 3, '#c0392b');
+        // Sacred straw rope with zigzag paper streamers.
+        rect(ctx, X + 10, ft + 4, w - 20, 3, '#d8c38a');
+        for (let xx = X + 16; xx < X + w - 14; xx += 14) { rect(ctx, xx, ft + 7, 2, 2, '#ffffff'); rect(ctx, xx + 1, ft + 9, 2, 2, '#ffffff'); rect(ctx, xx, ft + 11, 2, 2, '#ffffff'); }
+        // The bell and its rope over the offering box.
+        const cx = X + w / 2;
+        rect(ctx, cx - 3, ft + 6, 6, 5, '#c9a54a');
+        rect(ctx, cx - 1, ft + 11, 2, 13, '#e8d8a8');
+        rect(ctx, cx - 1, ft + 13, 2, 2, '#c0392b'); rect(ctx, cx - 1, ft + 18, 2, 2, '#c0392b');
+        break;
+      }
       default:
         roof(ctx, X, Y, w, roofH, 'flat');
         wall('#e0d8c8');
@@ -503,7 +682,7 @@
     if (!b.sign) return;
     const def = C.SIGNS[b.sign];
     if (def.rect) return;
-    const fh = b.style === 'booth' ? 22 : b.style === 'hall' ? 26 : FACADE;
+    const fh = facadeHeight(b);
     const top = (b.y + b.h) * T - fh;
     const inset = b.w >= 6 ? 10 : 5;
     addSign(b.sign, { x: b.x * T + inset, y: top - 6, w: b.w * T - inset * 2, h: 11 });
@@ -655,13 +834,99 @@
         rect(ctx, X + 3, Y - 28, 10, 3, '#5e3226');
         for (let yy = Y - 22; yy < Y + 2; yy += 4) rect(ctx, X + 4, yy, 8, 1, '#73402f');
         break;
+      case 'gacha':
+        rect(ctx, X + 2, Y - 4, 12, 18, '#d62828');
+        rect(ctx, X + 3, Y - 3, 10, 8, '#e4f2f8');
+        for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) rect(ctx, X + 4 + i * 3, Y - 2 + j * 3, 2, 2, ['#f2c230', '#5aa64a', '#6aa0d6', '#e88fb0'][(i + j * 2) % 4]);
+        rect(ctx, X + 6, Y + 7, 4, 3, '#ffffff'); rect(ctx, X + 7, Y + 8, 2, 1, '#555');
+        rect(ctx, X + 2, Y + 14, 12, 1, 'rgba(0,0,0,0.25)');
+        break;
+      case 'seisanki':
+        rect(ctx, X + 4, Y - 2, 8, 16, '#c9cdd2');
+        rect(ctx, X + 5, Y, 6, 4, '#2d6a4f');
+        rect(ctx, X + 5, Y + 6, 6, 2, '#333');
+        rect(ctx, X + 4, Y + 14, 8, 1, 'rgba(0,0,0,0.25)');
+        break;
+      case 'arch': {
+        const w = (p.w || 4) * T;
+        rect(ctx, X - 4, Y - 21, w + 8, 4, '#7a1e14');
+        rect(ctx, X - 6, Y - 22, w + 12, 2, '#3a1a10');
+        rect(ctx, X - 3, Y - 5, 3, 20, '#9a9a96');
+        rect(ctx, X + w, Y - 5, 3, 20, '#9a9a96');
+        rect(ctx, X - 3, Y - 5, 3, 2, '#b3261e'); rect(ctx, X + w, Y - 5, 3, 2, '#b3261e');
+        break;
+      }
+      case 'saisen': {
+        const w = (p.w || 1) * T;
+        rect(ctx, X + 2, Y + 3, w - 4, 11, '#6e4527');
+        rect(ctx, X + 1, Y + 2, w - 2, 2, '#4a2f1d');
+        for (let xx = X + 4; xx < X + w - 4; xx += 3) rect(ctx, xx, Y + 4, 2, 3, '#3a2416');
+        rect(ctx, X + 2, Y + 13, w - 4, 1, 'rgba(0,0,0,0.3)');
+        break;
+      }
+      case 'chozuya': {
+        const w = (p.w || 1) * T;
+        rect(ctx, X + 2, Y - 6, 2, 18, '#7a1e14'); rect(ctx, X + w - 4, Y - 6, 2, 18, '#7a1e14');
+        rect(ctx, X - 2, Y - 12, w + 4, 6, '#3d434a'); rect(ctx, X - 2, Y - 7, w + 4, 1, '#262a2e');
+        rect(ctx, X + 3, Y + 3, w - 6, 9, '#9a958a');
+        rect(ctx, X + 4, Y + 4, w - 8, 4, '#6aa0d6');
+        rect(ctx, X + 7, Y + 3, 5, 1, '#c9a54a'); rect(ctx, X + 11, Y + 2, 1, 2, '#c9a54a');
+        rect(ctx, X + 17, Y + 3, 5, 1, '#c9a54a'); rect(ctx, X + 21, Y + 2, 1, 2, '#c9a54a');
+        break;
+      }
+      case 'ema': {
+        const w = (p.w || 1) * T;
+        rect(ctx, X + 1, Y - 2, 2, 16, '#6e4527'); rect(ctx, X + w - 3, Y - 2, 2, 16, '#6e4527');
+        rect(ctx, X, Y - 3, w, 2, '#4a2f1d');
+        for (let row = 0; row < 3; row++) for (let xx = X + 3; xx < X + w - 4; xx += 4) rect(ctx, xx, Y + row * 4, 3, 3, hash(xx, row) > 0.3 ? '#e2c48e' : '#f3e2c4');
+        break;
+      }
+      case 'komainu':
+        rect(ctx, X + 3, Y + 8, 10, 6, '#8c877c');
+        rect(ctx, X + 4, Y + 2, 8, 7, '#b0aa9e');
+        rect(ctx, X + (p.flip ? 4 : 7), Y - 2, 5, 5, '#b0aa9e');
+        rect(ctx, X + (p.flip ? 5 : 9), Y, 1, 1, '#555');
+        rect(ctx, X + 3, Y + 14, 10, 1, 'rgba(0,0,0,0.25)');
+        break;
+      case 'torii': {
+        const w = (p.w || 2) * T;
+        const red = '#d0412c';
+        rect(ctx, X - 4, Y - 20, 4, 35, red); rect(ctx, X + w, Y - 20, 4, 35, red);
+        rect(ctx, X - 4, Y + 12, 4, 3, '#2b2b2b'); rect(ctx, X + w, Y + 12, 4, 3, '#2b2b2b');
+        rect(ctx, X - 9, Y - 30, w + 18, 4, '#1f1f1f');
+        rect(ctx, X - 8, Y - 26, w + 16, 4, red);
+        rect(ctx, X - 6, Y - 17, w + 12, 3, red);
+        rect(ctx, X + w / 2 - 4, Y - 24, 8, 7, '#1f1f1f');
+        rect(ctx, X + w / 2 - 3, Y - 23, 6, 5, '#c9a54a');
+        break;
+      }
+      case 'shinboku': {
+        const cx = X + 8;
+        const by = Y + 15;
+        rect(ctx, cx - 9, by - 1, 18, 3, 'rgba(0,0,0,0.2)');
+        rect(ctx, cx - 3, by - 14, 6, 14, '#5a3d26');
+        rect(ctx, cx - 4, by - 11, 8, 2, '#d8c38a');
+        rect(ctx, cx - 1, by - 9, 2, 3, '#ffffff');
+        const leaf = SEASON === 'autumn' ? ['#b8702e', '#9a5a1e'] : ['#2f6b2a', '#24561f'];
+        rect(ctx, cx - 13, by - 34, 27, 21, leaf[0]);
+        rect(ctx, cx - 10, by - 38, 21, 5, leaf[0]);
+        rect(ctx, cx - 13, by - 17, 27, 4, leaf[1]);
+        rect(ctx, cx - 6, by - 30, 6, 4, '#3f8a38');
+        break;
+      }
       default:
     }
   }
 
+  function propDepth(p) {
+    if (p.type === 'chimney') return p.y * T - 26;
+    if (p.type === 'torii') return (p.y + 1) * T + 2;
+    return p.y * T + 14;
+  }
+
   function drawGate(ctx) {
-    const X = 36 * T + 8;
-    const Y = 27 * T;
+    const X = C.GATE.x * T + 8;
+    const Y = C.GATE.y * T;
     rect(ctx, X, Y - 2, 3, 18, '#5a3a22');
     rect(ctx, X + 37, Y - 2, 3, 18, '#5a3a22');
     rect(ctx, X - 4, Y - 10, 48, 6, '#3d434a');
@@ -704,12 +969,7 @@
     }
   }
 
-  const cars = [
-    { x: 40, y: 9 * T + 8, dir: 1, color: '#c0392b', speed: 50 },
-    { x: 500, y: 10 * T + 8, dir: -1, color: '#f4f4f0', speed: 45 },
-    { x: 300, y: 19 * T + 8, dir: 1, color: '#2c3e50', speed: 40, taxi: true },
-    { x: 650, y: 20 * T + 8, dir: -1, color: '#7fb069', speed: 42 },
-  ];
+  const cars = (C.CARS || []).map(c => ({ ...c, y: c.y * T + 8 }));
   function updateCars(dt) {
     cars.forEach(car => {
       const ahead = car.x + car.dir * 16;
@@ -740,15 +1000,14 @@
     player.y = state.y;
   }
 
-  const WALKER_TILES = new Set(['S', 'P', 'G', 'K']);
+  const WALKER_TILES = new Set(['S', 'P', 'G', 'K', 'A']);
   function walkerTile(tx, ty) {
     if (tx < 0 || ty < 0 || tx >= C.W || ty >= C.H) return false;
     return !isSolidTile(tx, ty) && WALKER_TILES.has(ground[ty][tx][0]);
   }
 
   const walkers = [];
-  const walkerSpots = [[8, 8], [28, 8], [40, 11], [5, 18], [35, 18], [16, 28], [44, 28], [18, 11]];
-  walkerSpots.forEach(([x, y], i) => {
+  (C.WALKERS || []).forEach(([x, y], i) => {
     walkers.push({ x: x * T + 8, y: y * T + 12, dir: 'down', frame: 0, anim: 0, path: null, wait: Math.random() * 3, look: LOOKS[i % LOOKS.length], line: null, lineTime: 0 });
   });
 
@@ -823,19 +1082,26 @@
     });
   });
   C.PROPS.filter(p => p.act).forEach(p => {
-    const labels = { vending: 'Use the vending machine', omikuji: 'Draw a fortune (¥100)', taxi: `Take a taxi`, postbox: 'Look at the post box' };
+    const labels = {
+      vending: 'Use the vending machine', omikuji: 'Draw a fortune (¥100)', taxi: 'Take a taxi', postbox: 'Look at the post box',
+      pray: 'Pray at the hall', chozu: 'Purify your hands (手水)', ema: 'Write a wish (絵馬)', gacha: 'Gachapon (¥300)', parking: 'Parking machine',
+    };
+    const pw = p.w || 1;
     const below = p.solid ? [p.x, p.y + 1] : [p.x, p.y];
     interactables.push({
-      kind: 'prop', id: p.act, x: below[0] * T + 8, y: below[1] * T + 8, tile: below,
-      label: labels[p.act], hit: { x: p.x * T, y: p.y * T - 8, w: T, h: T + 8 },
+      kind: 'prop', id: p.act, x: (p.x + pw / 2) * T, y: below[1] * T + 8, tile: below,
+      label: labels[p.act], hit: { x: p.x * T, y: p.y * T - 8, w: pw * T, h: T + 8 },
       act: () => (p.act === 'taxi' ? openPlace('taxi') : openProp(p.act)),
     });
   });
-  interactables.push({
-    kind: 'gate', id: 'gate', x: 37.5 * T + 8, y: 28 * T + 8, tile: [37, 28], label: 'Temple gate',
-    hit: { x: 36.5 * T, y: 26 * T, w: 3 * T, h: 2 * T }, when: () => !gateOpen(),
-    act: () => toast('The gate is roped off. Buy a ticket at the 受付 booth on the left first.'),
-  });
+  if (C.GATE) {
+    const G = C.GATE;
+    interactables.push({
+      kind: 'gate', id: 'gate', x: (G.x + 1.5) * T + 8, y: (G.y + 1) * T + 8, tile: [G.x + 1, G.y + 1], label: 'Temple gate',
+      hit: { x: (G.x + 0.5) * T, y: (G.y - 1) * T, w: 3 * T, h: 2 * T }, when: () => !gateOpen(),
+      act: () => toast('The gate is roped off. Buy a ticket at the 受付 booth on the left first.'),
+    });
+  }
 
   function npcInteractables() {
     const list = encounters.map(e => ({
@@ -945,8 +1211,8 @@
       // Depth-sorted sprites: trees, props and people by their base line.
       const items = [];
       C.TREES.forEach(([x, y]) => items.push({ y: y * T + 15, draw: () => drawTree(ctx, x, y) }));
-      C.PROPS.filter(p => p.type !== 'bikes').forEach(p => items.push({ y: p.y * T + 14 + (p.type === 'chimney' ? -40 : 0), draw: () => drawProp(ctx, p) }));
-      items.push({ y: 27 * T + 15, draw: () => drawGate(ctx) });
+      C.PROPS.filter(p => p.type !== 'bikes').forEach(p => items.push({ y: propDepth(p), draw: () => drawProp(ctx, p) }));
+      if (C.GATE) items.push({ y: C.GATE.y * T + 15, draw: () => drawGate(ctx) });
       walkers.forEach(wk => items.push({ y: wk.y, draw: () => drawPerson(ctx, wk.x, wk.y, wk.dir, wk.frame, wk.look) }));
       encounters.forEach(e => items.push({ y: e.py, draw: () => drawPerson(ctx, e.px, e.py, e.dir, 0, e.look) }));
       items.push({ y: player.y, draw: () => drawPerson(ctx, player.x, player.y, player.dir, player.frame, PLAYER_LOOK) });
@@ -956,7 +1222,7 @@
       C.POLES.forEach(([x, y]) => drawPoleTop(ctx, x, y));
       ctx.strokeStyle = 'rgba(40,40,40,0.55)';
       ctx.lineWidth = 0.6;
-      [[0, 4], [6, 9]].forEach(([a, b]) => {
+      (C.WIRES || []).forEach(([a, b]) => {
         ctx.beginPath();
         for (let i = a; i < b; i++) {
           const [x1, y1] = C.POLES[i];
@@ -1349,7 +1615,9 @@
   }
 
   function kanjiInfo(ch) {
-    return KANJI[ch] || C.EXTRA_KANJI[ch] || null;
+    if (KANJI[ch]) return KANJI[ch];
+    for (const a of Object.values(AREAS)) if (a.EXTRA_KANJI && a.EXTRA_KANJI[ch]) return a.EXTRA_KANJI[ch];
+    return null;
   }
 
   function openSign(s) {
@@ -1444,6 +1712,104 @@
         el('div', 'sign-en', f.en),
         el('p', 'sign-note', '吉 (きち) means good fortune and 凶 (きょう) bad fortune. 大 big, 中 middle, 小 small, 末 end/future.'),
       ]);
+    } else if (kind === 'pray') {
+      openOrderGame({
+        title: '拝殿 · Praying at the shrine',
+        intro: state.day.chozu
+          ? 'Your hands are purified. Now pray the shrine way: tap the steps in the right order.'
+          : 'Tip: people purify their hands at the 手水舎 first. You can still pray: tap the steps in the right order.',
+        steps: [
+          { ja: 'お賽銭を入れる', kana: 'おさいせんをいれる', en: 'Toss a coin in the box' },
+          { ja: '鈴を鳴らす', kana: 'すずをならす', en: 'Ring the bell' },
+          { ja: '二礼', kana: 'にれい', en: 'Bow deeply twice' },
+          { ja: '二拍手', kana: 'にはくしゅ', en: 'Clap twice, then pray silently' },
+          { ja: '一礼', kana: 'いちれい', en: 'Bow once more' },
+        ],
+        hint: '二礼二拍手一礼 (にれい・にはくしゅ・いちれい): bow twice, clap twice, bow once. A ¥5 coin (五円, ごえん) is lucky because it sounds like ご縁, a good connection.',
+        done: () => {
+          addYen(-5);
+          const node = el('div', 'toast-line');
+          node.append(el('div', 'toast-ja', '🙏 お参りしました'), el('div', 'toast-sub', 'おまいりしました · You prayed at the shrine (−¥5)'));
+          toast(node, 3500);
+          if (state.day.chozu) tickSpecial('pray');
+        },
+      });
+    } else if (kind === 'chozu') {
+      openOrderGame({
+        title: '手水舎 · Purify your hands',
+        intro: 'Before praying, purify yourself with the water. Tap the steps in the right order.',
+        steps: [
+          { ja: '左手を清める', kana: 'ひだりてをきよめる', en: 'Hold the ladle in your right hand and rinse your left hand' },
+          { ja: '右手を清める', kana: 'みぎてをきよめる', en: 'Switch hands and rinse your right hand' },
+          { ja: '口をすすぐ', kana: 'くちをすすぐ', en: 'Pour water into your left palm and rinse your mouth (never drink from the ladle)' },
+          { ja: '柄を清める', kana: 'えをきよめる', en: 'Tilt the ladle up so the water rinses the handle' },
+        ],
+        hint: '清める (きよめる) means to purify. 左 (ひだり) left, 右 (みぎ) right, 手 (て) hand, 口 (くち) mouth.',
+        done: () => {
+          state.day.chozu = true;
+          persist();
+          const node = el('div', 'toast-line');
+          node.append(el('div', 'toast-ja', '💧 清めました'), el('div', 'toast-sub', 'きよめました · Purified. Now go and pray at the 拝殿.'));
+          toast(node, 3500);
+        },
+      });
+    } else if (kind === 'ema') {
+      const wishes = [
+        { ja: '旅行安全', kana: 'りょこうあんぜん', en: 'A safe trip' },
+        { ja: '家内安全', kana: 'かないあんぜん', en: 'Safety and health for my family' },
+        { ja: '合格祈願', kana: 'ごうかくきがん', en: 'Passing my exams' },
+        { ja: '商売繁盛', kana: 'しょうばいはんじょう', en: 'Success in business' },
+        { ja: '恋愛成就', kana: 'れんあいじょうじゅ', en: 'Finding love' },
+        { ja: '無病息災', kana: 'むびょうそくさい', en: 'Good health, free of illness' },
+      ];
+      const list = el('div', 'scene-options');
+      wishes.forEach(wi => {
+        const b = el('button', 'scene-option');
+        b.append(el('div', 'scene-option-title', wi.ja), el('div', 'scene-option-desc', `${wi.kana} · ${wi.en}`));
+        b.addEventListener('click', () => {
+          if (state.yen < 500) { toast('An ema costs ¥500 and you are out of cash.'); return; }
+          addYen(-500);
+          closeSheet();
+          const node = el('div', 'toast-line');
+          node.append(el('div', 'toast-ja', `絵馬：${wi.ja}`), el('div', 'toast-sub', `You wrote “${wi.en}” on an ema and hung it up (−¥500)`));
+          toast(node, 4000);
+        });
+        list.append(b);
+      });
+      openSheet('絵馬 · Write a wish (¥500)', [
+        el('p', null, 'Pick a wish to write on your wooden plaque. Each one is a classic four-kanji phrase (四字熟語).'),
+        list,
+        el('p', 'sign-note', '祈願 (きがん) is a prayer for something, 安全 (あんぜん) safety, 成就 (じょうじゅ) fulfilment.'),
+      ]);
+    } else if (kind === 'gacha') {
+      const prizes = [
+        { ja: 'ミニ寿司キーホルダー', kana: 'みにすし きーほるだー', en: 'Mini sushi keyring' },
+        { ja: '招き猫', kana: 'まねきねこ', en: 'Beckoning lucky cat' },
+        { ja: 'たこ焼きストラップ', kana: 'たこやき すとらっぷ', en: 'Takoyaki phone charm' },
+        { ja: 'ミニ自動販売機', kana: 'みに じどうはんばいき', en: 'Tiny vending machine' },
+        { ja: 'だるま', kana: 'だるま', en: 'Daruma wishing doll' },
+        { ja: '電車のフィギュア', kana: 'でんしゃの ふぃぎゅあ', en: 'Little train figure' },
+      ];
+      const turn = el('button', 'btn btn-primary', 'Insert ¥300 and turn the handle');
+      const out = el('div', 'gacha-out');
+      turn.addEventListener('click', () => {
+        if (state.yen < 300) { toast('Gachapon takes ¥100 coins: ¥300 needed.'); return; }
+        addYen(-300);
+        const pz = prizes[Math.floor(Math.random() * prizes.length)];
+        out.replaceChildren(el('div', 'fortune-big', '🟡'), el('div', 'sign-big', pz.ja), el('div', 'sign-kana', pz.kana), el('div', 'sign-en', pz.en));
+      });
+      openSheet('ガチャガチャ · Capsule toys', [
+        el('p', null, 'ガチャ ガチャ! Put in three ¥100 coins, turn the handle, and see what comes out.'),
+        turn, out,
+        el('p', 'sign-note', 'Named after the sound the handle makes. Also called ガチャポン or カプセルトイ.'),
+      ]);
+    } else if (kind === 'parking') {
+      openSheet('精算機 · Parking machine', [
+        el('div', 'sign-big', '30分 200円'),
+        el('div', 'sign-kana', 'さんじゅっぷん にひゃくえん'),
+        el('div', 'sign-en', '¥200 per 30 minutes'),
+        el('p', 'sign-note', '精算機 (せいさんき) is the machine where you settle the fee before driving out: enter your space number (駐車番号), then pay. 最大料金 (さいだいりょうきん) is the daily maximum.'),
+      ]);
     } else if (kind === 'postbox') {
       openSheet('ポスト Post box', [
         el('div', 'sign-big postbox', '〒'),
@@ -1451,6 +1817,152 @@
         el('p', 'sign-note', '〒 is the symbol of Japan Post (郵便, ゆうびん). Red post boxes take letters and postcards; stamps are sold at post offices and convenience stores.'),
       ]);
     }
+  }
+
+  // Tap the steps of a ritual in the right order (praying, purifying hands).
+  function openOrderGame(cfg) {
+    const order = cfg.steps;
+    let next = 0;
+    const done = el('div', 'order-done');
+    const status = el('p', 'sign-note', cfg.intro);
+    const grid = el('div', 'order-grid');
+    Convo.shuffled(order.map((st, i) => ({ ...st, i }))).forEach(st => {
+      const b = el('button', 'order-btn');
+      b.append(el('div', 'order-ja', st.ja), el('div', 'order-kana', st.kana));
+      b.addEventListener('click', () => {
+        if (b.disabled) return;
+        if (st.i !== next) {
+          status.textContent = `Not yet: 「${st.ja}」 comes later. What do you do first?`;
+          b.classList.add('wrong');
+          setTimeout(() => b.classList.remove('wrong'), 400);
+          return;
+        }
+        b.disabled = true;
+        b.classList.add('ok');
+        done.append(el('div', 'order-step', `${next + 1}. ${st.ja}: ${st.en}`));
+        next += 1;
+        status.textContent = next < order.length ? 'Right! What comes next?' : 'Well done!';
+        if (next === order.length) {
+          done.append(el('p', 'sign-note', cfg.hint));
+          cfg.done();
+        }
+      });
+      grid.append(b);
+    });
+    openSheet(cfg.title, [status, grid, done]);
+  }
+
+  function tickSpecial(kind) {
+    const task = todaysTasks().find(t => t.special === kind && !state.day.done.includes(t.id));
+    if (!task) return;
+    state.day.done.push(task.id);
+    persist();
+    refreshHud();
+    setTimeout(() => toast('Task done!', 2500), 3600);
+  }
+
+  // ---------- あさひ町 fixtures: number tickets, karaoke, fitting room, genkan ----------
+
+  function stepStaffId(stepId) {
+    return (visit && visit.staffFor && visit.staffFor[stepId]) || visit.room.steps[stepId].staff;
+  }
+
+  function lineToast(ja, sub, ms = 4000) {
+    const node = el('div', 'toast-line');
+    node.append(el('div', 'toast-ja', ja), el('div', 'toast-sub', sub));
+    toast(node, ms);
+  }
+
+  function takeNumber() {
+    if (visit.number) { lineToast(`${visit.number}番`, `Your number is ${visit.number}. ${visit.called ? 'It has been called: go to the counter!' : 'Wait until it is called.'}`); return; }
+    visit.number = 31 + Math.floor(Math.random() * 40);
+    lineToast(`番号札：${visit.number}番`, `ばんごうふだ · You took number ${visit.number}. Wait on the bench until it shows on the screen or is called.`, 4500);
+    addTimer(6, () => {
+      const windows = [['clerk', 1], ['clerk2', 2]];
+      const [id, n] = windows[Math.floor(Math.random() * windows.length)];
+      visit.called = true;
+      visit.calledTo = id;
+      visit.staffFor = { send: id };
+      const st = staffById(id);
+      if (st) say(st, {
+        ja: `${visit.number}番の番号札をお持ちのお客様、${n}番窓口へどうぞ。`,
+        kana: `${visit.number}ばんの ばんごうふだを おもちの おきゃくさま、${n}ばん まどぐちへ どうぞ。`,
+        en: `Customer holding number ${visit.number}, please come to counter ${n}.`,
+      });
+    });
+  }
+
+  function ringPhone() {
+    if (!visit || visit.done.has('extend') || visit.phoneRinging) return;
+    visit.phoneRinging = true;
+    lineToast('📞 プルルルル…', 'The room phone is ringing! It’s the front desk. Pick it up and say はい.', 5000);
+  }
+
+  function answerPhone() {
+    if (!visit.phoneRinging) {
+      lineToast('フロント直通', 'ふろんと ちょくつう · A direct line to the front desk. They will call you when your time is nearly up.');
+      return;
+    }
+    visit.phoneRinging = false;
+    startStage('extend');
+    if (talkWho && !talkEl.hidden) talkWho.textContent = 'On the phone with the front desk';
+  }
+
+  function openSongMenu() {
+    if (!visit.done.has('reception')) { toast('Book a room at the 受付 first.', 3000); return; }
+    const genres = [
+      { ja: 'J-POP', kana: 'じぇいぽっぷ', en: 'Japanese pop' },
+      { ja: 'アニメソング', kana: 'あにめそんぐ', en: 'Anime songs (アニソン)' },
+      { ja: '演歌', kana: 'えんか', en: 'Enka (traditional ballads)' },
+      { ja: '洋楽', kana: 'ようがく', en: 'Western songs' },
+    ];
+    const list = el('div', 'scene-options');
+    genres.forEach(g => {
+      const b = el('button', 'scene-option');
+      b.append(el('div', 'scene-option-title', g.ja), el('div', 'scene-option-desc', `${g.kana} · ${g.en}`));
+      b.addEventListener('click', () => { closeSheet(); lineToast('予約しました ♪', 'よやくしました · Song booked! It starts after the one playing now.'); });
+      list.append(b);
+    });
+    const words = el('div', 'song-words');
+    [['曲名', 'きょくめい', 'song title'], ['歌手名', 'かしゅめい', 'singer'], ['予約', 'よやく', 'book a song'], ['演奏停止', 'えんそうていし', 'stop the song'], ['採点', 'さいてん', 'scoring'], ['音量', 'おんりょう', 'volume']]
+      .forEach(([ja, kana, en]) => words.append(el('span', 'song-word', `${ja} (${kana}) ${en}`)));
+    openSheet('曲を選ぶ · Pick a song', [
+      el('p', null, 'The touch-screen remote (デンモク) lets you search by song title or singer. Pick a genre:'),
+      list,
+      el('p', 'sign-note', 'Words on the remote:'), words,
+    ]);
+  }
+
+  function drinkBar() {
+    if (!visit.done.has('reception')) { toast('Book a room at the 受付 first.', 3000); return; }
+    const drinks = [['ウーロン茶', 'うーろんちゃ', 'Oolong tea'], ['メロンソーダ', 'めろんそーだ', 'Melon soda'], ['カルピス', 'かるぴす', 'Calpis'], ['コーラ', 'こーら', 'Cola']];
+    const [ja, kana, en] = drinks[Math.floor(Math.random() * drinks.length)];
+    lineToast(`🥤 ${ja}`, `${kana} · You poured yourself a ${en}. With the drink-bar plan (飲み放題), refills are free.`);
+  }
+
+  function openFitting() {
+    if (!visit.basket.length) { toast('Pick something from the racks first, then try it on.', 3500); return; }
+    const item = visit.basket[visit.basket.length - 1];
+    const fits = [
+      { ja: 'ちょうどいい！', kana: 'ちょうどいい', en: 'It fits just right!' },
+      { ja: 'ちょっと大きい…', kana: 'ちょっとおおきい', en: 'A bit big… Ask for a smaller size: 小さいサイズはありますか？' },
+      { ja: 'ちょっと小さい…', kana: 'ちょっとちいさい', en: 'A bit small… Ask for a bigger size: 大きいサイズはありますか？' },
+      { ja: '似合う！', kana: 'にあう', en: 'It suits you!' },
+    ];
+    const f = fits[Math.floor(Math.random() * fits.length)];
+    openSheet('試着室 · Fitting room', [
+      el('p', null, `You take off your shoes (靴を脱ぐ), step in and try on the ${item.en.toLowerCase()} (${item.ja}).`),
+      el('div', 'sign-big', f.ja),
+      el('div', 'sign-kana', f.kana),
+      el('div', 'sign-en', f.en),
+      el('p', 'sign-note', 'The assistant may ask いかがですか？ (How is it?). Answer with ちょうどいいです, ちょっと大きいです or ちょっと小さいです.'),
+    ]);
+  }
+
+  function takeOffShoes() {
+    if (visit.shoesOff) { toast('Your shoes are already in the cupboard. Slippers are on!', 2500); return; }
+    visit.shoesOff = true;
+    lineToast('靴を脱ぎました', 'くつをぬぎました · You took off your shoes, put them in the cupboard and stepped into slippers (スリッパ). Leave the slippers at the edge of the tatami: walk on tatami in socks.', 5500);
   }
 
   // ATM mini-game: pick the right Japanese buttons.
@@ -1505,15 +2017,24 @@
   }
 
   function showStamps() {
-    const grid = el('div', 'stamp-grid');
-    Object.entries(C.PLACES).forEach(([id, p]) => {
-      const n = state.stamps[id] || 0;
-      const cell = el('div', `stamp-cell${n ? ' got' : ''}`);
-      cell.append(el('div', 'stamp', p.stamp), el('div', 'stamp-name', p.en), el('div', 'stamp-count', n ? `×${n}` : '—'));
-      grid.append(cell);
+    const nodes = [];
+    [C, ...Object.values(AREAS).filter(a => a !== C)].forEach(area => {
+      const ids = Object.keys(area.PLACES);
+      const got = ids.filter(id => state.stamps[id]).length;
+      nodes.push(el('div', 'stamp-area', `${area.NAME} · ${got} of ${ids.length}`));
+      const grid = el('div', 'stamp-grid');
+      ids.forEach(id => {
+        const p = area.PLACES[id];
+        const n = state.stamps[id] || 0;
+        const cell = el('div', `stamp-cell${n ? ' got' : ''}`);
+        cell.append(el('div', 'stamp', p.stamp), el('div', 'stamp-name', p.en), el('div', 'stamp-count', n ? `×${n}` : '—'));
+        grid.append(cell);
+      });
+      nodes.push(grid);
     });
-    const met = el('p', 'sign-note', `People you talked to today: ${state.day.met.length} of ${encounters.length}. Look for someone with a speech mark.`);
-    openSheet('Stamp book', [grid, met]);
+    const metHere = encounters.filter(e => state.day.met.includes(e.id)).length;
+    nodes.push(el('p', 'sign-note', `People you talked to today in ${C.NAME}: ${metHere} of ${encounters.length}. Look for someone with a speech mark.`));
+    openSheet('Stamp book', nodes);
   }
 
   function showMap() {
@@ -1550,7 +2071,8 @@
     m.lineWidth = 2 * pr;
     m.stroke();
     wrap.append(mc);
-    openSheet('Map of さくら町', [wrap, el('p', 'sign-note', 'The orange dot is you. Tap a building on the street to walk to its door.')]);
+    const other = (C.TRAIN_TO || []).map(t => t.ja).join(', ');
+    openSheet(`Map of ${C.NAME}`, [wrap, el('p', 'sign-note', `The orange dot is you. Tap a building on the street to walk to its door.${other ? ` Trains from the station go to ${other}.` : ''}`)]);
   }
 
   function showSettings() {
@@ -1596,6 +2118,12 @@
     ]);
   }
 
+  function showAreaIntro() {
+    openSheet(`Welcome to ${C.NAME}`, [el('ul', 'pr-list', undefined)]);
+    const ul = sheetBody.querySelector('.pr-list');
+    (C.INTRO || []).forEach(t => ul.append(el('li', null, t)));
+  }
+
   function showHelp() {
     openSheet('Welcome to さくら町', [
       el('p', null, 'You just arrived at さくら駅 (Sakura Station). Explore the neighbourhood and get through a day in Japanese.'),
@@ -1609,6 +2137,7 @@
       'Go into shops, the station, the hotel and more to talk with the staff.',
       'People with a speech mark want to talk to you.',
       'Check Tasks for today’s goals and collect a stamp at every place.',
+      'Take the train from the station (through the ticket gates) to visit あさひ町, one stop away.',
     ].forEach(t => ul.append(el('li', null, t)));
   }
 
@@ -1635,7 +2164,7 @@
 
   function cityPrompt() {
     return `WHERE THIS HAPPENS: ${C.MAP_DESCRIPTION}
-If the learner asks how to get somewhere, give directions that match this map.
+If the learner asks how to get somewhere, give directions that match this map. The learner is in ${C.NAME} right now.
 
 MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a credit card and an IC train card. Use realistic prices for this kind of place in Japan. When the learner pays with cash in their latest message (or clearly agrees to pay in cash), set paid_yen to what the cash payment costs them (the price, after any change you give back); otherwise set paid_yen to 0. Card and IC card payments are 0. If they do not have enough cash, react the way staff really would.`;
   }
@@ -1679,7 +2208,7 @@ MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a cred
     const place = C.PLACES[placeId];
     if (!place) return;
     if (window.CITY_INTERIORS.ROOMS[placeId]) { enterInterior(placeId); return; }
-    openScene(place.name, place.en, place.interior);
+    openScene(place.name, place.en, place.interior, place.look);
     const opts = place.options;
     if (opts.length === 1 && opts[0].scenario) { startPlaceConversation(placeId, opts[0]); return; }
     sceneBody.replaceChildren();
@@ -1791,6 +2320,9 @@ MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a cred
     booth: { wall: '#7a5236', floor: '#d8cfb8', counter: '#5a3a22', staff: { top: '#3a3a5a', bottom: '#2b2b2b', hair: '#141414' } },
     taxi: { wall: '#9cc3e0', floor: '#2b2b2b', counter: '#3a3a3a', staff: { top: '#2b2b2b', bottom: '#2b2b2b', hair: '#141414', cap: '#2b2b2b' } },
     street: { wall: '#bfe0f2', floor: '#d9d3c7', counter: null },
+    takoyaki: { wall: '#e9dcc3', floor: '#c98a6a', counter: '#b07a45', staff: { top: '#ffffff', bottom: '#2b2b2b', hair: '#1a1a1a', apron: '#c8321f', cap: '#ffffff' } },
+    taiyaki: { wall: '#e9dcc3', floor: '#c98a6a', counter: '#b07a45', staff: { top: '#ffffff', bottom: '#2b2b2b', hair: '#1a1a1a', apron: '#2f5e8a', cap: '#ffffff' } },
+    juyosho: { wall: '#f6efe0', floor: '#d8cfb8', counter: '#7a1e14', staff: { top: '#ffffff', bottom: '#c0392b', hair: '#141414' } },
   };
 
   function drawInterior(kind, look) {
@@ -1865,6 +2397,33 @@ MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a cred
         rect(a, 0, 44, ART_W, 36, '#2b2b2b');
         rect(a, 150, 46, 40, 14, '#1a1a1a'); rect(a, 154, 49, 32, 8, '#3fbf6a');
         break;
+      case 'takoyaki':
+      case 'taiyaki': {
+        const c = kind === 'takoyaki' ? '#c8321f' : '#2f5e8a';
+        for (let x = 0; x < ART_W; x += 16) { rect(a, x, 0, 8, 12, c); rect(a, x + 8, 0, 8, 12, '#ffffff'); }
+        rect(a, 0, 12, ART_W, 2, '#5a4a3a');
+        rect(a, 16, 18, 60, 34, '#2b211a'); rect(a, 18, 20, 56, 30, '#fff4d6');
+        for (let i = 0; i < 4; i++) { rect(a, 22, 24 + i * 6, 30, 2, '#3a2a20'); rect(a, 58, 24 + i * 6, 12, 2, c); }
+        rect(a, 168, 18, 56, 34, '#2b211a'); rect(a, 170, 20, 52, 30, '#fff4d6');
+        if (kind === 'takoyaki') {
+          for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) { rect(a, 176 + i * 11, 26 + j * 11, 8, 8, '#d9a441'); rect(a, 177 + i * 11, 27 + j * 11, 3, 2, '#7a3a1a'); }
+        } else {
+          for (let i = 0; i < 3; i++) { rect(a, 176 + i * 15, 28, 12, 7, '#c98a3a'); rect(a, 186 + i * 15, 29, 3, 5, '#c98a3a'); rect(a, 178 + i * 15, 30, 1, 1, '#5a3a1a'); }
+        }
+        // Steam over the griddle in front of the counter.
+        for (let i = 0; i < 6; i++) rect(a, 96 + i * 10, 36 + (i % 2) * 4, 2, 8, 'rgba(255,255,255,0.7)');
+        break;
+      }
+      case 'juyosho':
+        rect(a, 0, 0, ART_W, 8, '#3d434a');
+        rect(a, 0, 8, ART_W, 3, '#c0392b');
+        for (let i = 0; i < 3; i++) {
+          rect(a, 14, 16 + i * 13, 74, 2, '#6e4527');
+          for (let j = 0; j < 8; j++) { rect(a, 16 + j * 9, 8 + i * 13, 6, 8, ['#c0392b', '#24508f', '#5aa64a', '#e88fb0', '#c9a54a'][(i + j) % 5]); rect(a, 18 + j * 9, 6 + i * 13, 2, 2, '#ffffff'); }
+        }
+        rect(a, 160, 14, 66, 40, '#6e4527');
+        for (let r = 0; r < 3; r++) for (let x = 164; x < 222; x += 9) rect(a, x, 18 + r * 12, 7, 9, '#e2c48e');
+        break;
       case 'street':
         rect(a, 0, 0, ART_W, 30, '#bfe0f2');
         for (let i = 0; i < 6; i++) { const c = ['#e9e1d2', '#3a2a20', '#f7f7f4', '#dcc59a', '#a52a2a', '#dfe3e6'][i]; rect(a, i * 40, 10 + (i % 2) * 6, 40, 48, c); rect(a, i * 40 + 8, 30, 24, 16, '#9ec3db'); }
@@ -1921,8 +2480,10 @@ MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a cred
   let visit = null;
   let outdoorReturn = null;
 
-  const ROOM_WALK = new Set(['.', 's', 'D', 'B', 'b']);
-  const STAFF_WALK = new Set(['.', 'k', 's', 'D']);
+  const ROOM_WALK = new Set(['.', 's', 'u', ',', 'D', 'B', 'b']);
+  const STAFF_WALK = new Set(['.', 'k', 's', ',', 'D']);
+  const SEATS = new Set(['s', 'u']);
+  const TABLES = new Set(['T', 'I']);
 
   function shade(hex, amt) {
     const n = parseInt(hex.slice(1), 16);
@@ -1944,6 +2505,13 @@ MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a cred
         rect(ctx, X, Y + 8, T, 1, '#dde1e1');
         rect(ctx, X + 8, Y, 1, T, '#dde1e1');
         break;
+      case 'tatami':
+        rect(ctx, X, Y, T, T, '#c9c08a');
+        rect(ctx, X, Y, T, 1, '#5a4a2a');
+        if ((x + y) % 2) rect(ctx, X + 7, Y, 2, T, '#b3aa74');
+        else rect(ctx, X, Y + 7, T, 2, '#b3aa74');
+        rect(ctx, X, Y, 1, T, '#5a4a2a');
+        break;
       case 'carpet':
         rect(ctx, X, Y, T, T, '#8a4040');
         if ((x + y) % 2 === 0) rect(ctx, X + 6, Y + 6, 4, 4, '#9a4c4c');
@@ -1958,10 +2526,10 @@ MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a cred
 
   function seatFacingIn(at, x, y) {
     if (at(x, y - 1) === 'C') return 'up';
-    if (at(x + 1, y) === 'T') return 'right';
-    if (at(x - 1, y) === 'T') return 'left';
-    if (at(x, y + 1) === 'T') return 'down';
-    if (at(x, y - 1) === 'T') return 'up';
+    if (TABLES.has(at(x + 1, y))) return 'right';
+    if (TABLES.has(at(x - 1, y))) return 'left';
+    if (TABLES.has(at(x, y + 1))) return 'down';
+    if (TABLES.has(at(x, y - 1))) return 'up';
     return 'up';
   }
   // The table or counter tile in front of a seat, where food goes.
@@ -1999,6 +2567,14 @@ MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a cred
       rect(ctx, X, Y + 12, T, 3, '#e8c53a');
       return;
     }
+    if (c === ',') {
+      // Genkan: the stone entrance floor, a step below the tatami.
+      rect(ctx, X, Y, T, T, '#a8a49a');
+      rect(ctx, X + (y % 2 ? 0 : 8), Y, 1, T, '#8f8b82');
+      rect(ctx, X, Y + 8, T, 1, '#8f8b82');
+      if (at(x, y - 1) !== ',' && at(x, y - 1) !== '#' && at(x, y - 1) !== 'L') rect(ctx, X, Y, T, 3, '#6e4527');
+      return;
+    }
     drawFloor(ctx, room.floor, X, Y, x, y);
     switch (c) {
       case 'C':
@@ -2019,8 +2595,53 @@ MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a cred
         break;
       case 'T':
         rect(ctx, X + 1, Y + 13, 14, 2, 'rgba(0,0,0,0.2)');
-        rect(ctx, X + 1, Y + 1, 14, 12, '#8a5a33');
-        rect(ctx, X + 1, Y + 1, 14, 2, '#a8723f');
+        rect(ctx, X + 1, Y + 1, 14, 12, room.floor === 'tatami' ? '#5a3820' : '#8a5a33');
+        rect(ctx, X + 1, Y + 1, 14, 2, room.floor === 'tatami' ? '#6e4527' : '#a8723f');
+        break;
+      case 'I':
+        // A table with a hot iron plate (teppan) set into it.
+        rect(ctx, X + 1, Y + 13, 14, 2, 'rgba(0,0,0,0.2)');
+        rect(ctx, X, Y + 1, T, 12, '#8a5a33');
+        rect(ctx, X + 2, Y + 3, 12, 8, '#2b2b2b');
+        rect(ctx, X + 3, Y + 4, 10, 1, '#4a4a4a');
+        break;
+      case 'u':
+        rect(ctx, X, Y + 2, T, 12, '#c43d7a');
+        rect(ctx, X, Y + 2, T, 3, '#9a2d5f');
+        rect(ctx, X + 1, Y + 6, 14, 1, '#d8679a');
+        break;
+      case 'h':
+        // Clothes rack: a rail of hanging shirts.
+        rect(ctx, X, Y + 1, T, 1, '#8a8a8a');
+        rect(ctx, X + 1, Y + 1, 1, 14, '#8a8a8a'); rect(ctx, X + 14, Y + 1, 1, 14, '#8a8a8a');
+        for (let i = 0; i < 4; i++) rect(ctx, X + 2 + i * 3, Y + 2, 3, 10, ['#e88fb0', '#6aa0d6', '#f4f4f0', '#2b3f66', '#7a9a5a', '#f2c230'][Math.floor(hash(x * 4 + i, y) * 6)]);
+        break;
+      case 'Z':
+        rect(ctx, X, Y, T, T, '#e6d8de');
+        rect(ctx, X + 1, Y + 1, 14, 14, '#b5446e');
+        for (let i = 0; i < 4; i++) rect(ctx, X + 2 + i * 3.5, Y + 2, 2, 12, '#9a3a5e');
+        break;
+      case 'N':
+        rect(ctx, X + 3, Y, 10, 15, '#f4f4f0');
+        rect(ctx, X + 3, Y, 10, 2, '#d62828');
+        rect(ctx, X + 5, Y + 4, 6, 3, '#1a1a1a');
+        rect(ctx, X + 6, Y + 5, 4, 1, '#ff6b5a');
+        rect(ctx, X + 6, Y + 9, 4, 2, '#f2c230');
+        break;
+      case 'V':
+        rect(ctx, X, Y, T, T, '#1a1124');
+        rect(ctx, X, Y + 2, T, 10, '#2d6fb0');
+        rect(ctx, X + 2, Y + 8, 12, 2, '#ffe14d');
+        break;
+      case 'Y':
+        rect(ctx, X + 4, Y + 1, 8, 10, '#e9e4d8');
+        rect(ctx, X + 5, Y + 2, 6, 3, '#555');
+        rect(ctx, X + 5, Y + 6, 6, 4, '#c9c4b8');
+        break;
+      case 'J':
+        rect(ctx, X, Y, T, T, '#c9cdd2');
+        rect(ctx, X + 1, Y + 1, 14, 6, '#ffe14d');
+        for (let i = 0; i < 4; i++) rect(ctx, X + 2 + i * 3.5, Y + 8, 2, 4, ['#e05d44', '#f28c28', '#5aa64a', '#6a3a22'][i]);
         break;
       case 's': {
         const dir = seatFacingIn(at, x, y);
@@ -2191,10 +2812,21 @@ MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a cred
       box(12, 7, 2, 3, '#ffffff');
     } else if (kind === 'tea') {
       box(6, 6, 4, 5, '#7a9a5a');
+    } else if (kind === 'okonomiyaki') {
+      if (!eaten) {
+        box(2, 3, 12, 10, '#c98a3a');
+        box(3, 4, 10, 8, '#a8642e');
+        for (let i = 0; i < 3; i++) box(4 + i * 3, 5 + (i % 2) * 2, 2, 1, '#f2e2a0');
+        box(5, 9, 6, 1, '#5aa64a');
+        box(8, 4, 3, 1, '#e8b4c8');
+      } else {
+        box(4, 6, 5, 4, '#a8642e');
+      }
+      box(13, 3, 2, 10, '#c9cdd2');
     }
   }
 
-  const FOOD_SMALL = { izakaya: 'izakaya', sushi: 'tea', cafe: 'cafe', ramen: 'ramen' };
+  const FOOD_SMALL = { izakaya: 'izakaya', sushi: 'tea', cafe: 'cafe', ramen: 'ramen', okonomiyaki: 'okonomiyaki' };
 
   function makeInterior(placeId) {
     const room = RI.ROOMS[placeId];
@@ -2218,19 +2850,19 @@ MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a cred
     const isSolid = (tx, ty) => {
       const c = at(tx, ty);
       if (!ROOM_WALK.has(c)) return true;
-      return c === 's' && occupied.has(`${tx},${ty}`);
+      return SEATS.has(c) && occupied.has(`${tx},${ty}`);
     };
     const staffPassable = (tx, ty) => STAFF_WALK.has(at(tx, ty)) && !occupied.has(`${tx},${ty}`);
 
     // Fixtures you can use: shelves, machines, the door.
     const fixtures = [];
-    const spotNear = (x, y) => [[0, 1], [0, -1], [1, 0], [-1, 0]].map(([dx, dy]) => [x + dx, y + dy]).find(([a, b]) => ROOM_WALK.has(at(a, b)) && at(a, b) !== 'D' && at(a, b) !== 's');
+    const spotNear = (x, y) => [[0, 1], [0, -1], [1, 0], [-1, 0]].map(([dx, dy]) => [x + dx, y + dy]).find(([a, b]) => ROOM_WALK.has(at(a, b)) && at(a, b) !== 'D' && !SEATS.has(at(a, b)));
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const c = at(x, y);
         let label = null;
         let act = null;
-        if (c === 'S' || c === 'F') {
+        if (c === 'S' || c === 'F' || c === 'h') {
           const group = room.shelves && room.shelves[c === 'F' ? 'F' : `${x},${y}`];
           if (!group) continue;
           label = `Look: ${RI.SHELVES[group].title}`;
@@ -2239,8 +2871,17 @@ MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a cred
         else if (c === 'M') { label = 'Buy a meal ticket (食券)'; act = () => openTicketMachine(); }
         else if (c === 'Q') { label = 'Use the ticket machine'; act = () => openFareMachine(); }
         else if (c === 'E') { label = 'Lift'; act = () => toast(visit && visit.checkedIn ? 'Your room is on the 5th floor (5階, ごかい). Enjoy your stay!' : 'The rooms are upstairs. Check in at the フロント first to get your key card (カードキー).', 4000); }
-        else if (c === 'G') { label = 'Ticket gates (改札)'; act = () => toast('改札 (かいさつ): touch your IC card or put your ticket in to go through to the platforms (のりば).', 4500); }
+        else if (c === 'G') {
+          label = (C.TRAIN_TO || []).length ? 'Go through the ticket gates (改札)' : 'Ticket gates (改札)';
+          act = () => ((C.TRAIN_TO || []).length ? openGates() : toast('改札 (かいさつ): touch your IC card or put your ticket in to go through to the platforms (のりば).', 4500));
+        }
+        else if (c === 'L' && room.flow === 'ryokan') { label = 'Take off your shoes (靴を脱ぐ)'; act = () => takeOffShoes(); }
         else if (c === 'L') { label = 'Shoe lockers (下駄箱)'; act = () => toast('下駄箱 (げたばこ): take off your shoes, lock them in and keep the wooden key.', 4500); }
+        else if (c === 'Z') { label = 'Fitting room (試着室)'; act = () => openFitting(); }
+        else if (c === 'N') { label = 'Take a number (番号札)'; act = () => takeNumber(); }
+        else if (c === 'V') { label = 'Pick a song'; act = () => openSongMenu(); }
+        else if (c === 'Y') { label = 'Room phone'; act = () => answerPhone(); }
+        else if (c === 'J') { label = 'Drink bar (ドリンクバー)'; act = () => drinkBar(); }
         if (!act) continue;
         const spot = spotNear(x, y);
         if (!spot) continue;
@@ -2360,6 +3001,9 @@ MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a cred
       restaurant: 'Wait by the door: the staff will come and seat you.',
       ramen: 'Buy a meal ticket at the 食券 machine first, then sit at the counter.',
       cafe: 'Order at the counter (ご注文はこちら), then find a seat.',
+      post: 'Take a number (番号札) from the machine by the door, then wait to be called.',
+      karaoke: 'Book a room at the 受付 (front desk).',
+      ryokan: 'Take off your shoes in the 玄関 (use the shoe cupboard) before you step up.',
     };
     const hint = lines[room.flow] || (room.shelves ? 'Tap the shelves to pick things up, then pay at the register (レジ).' : 'Walk up to the staff and talk to them.');
     welcome.append(el('div', 'toast-ja', 'いらっしゃいませ！'), el('div', 'toast-sub', `${place.name} · ${hint}`));
@@ -2473,8 +3117,25 @@ MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a cred
     const c = world.at(tx, ty);
     if (c === 'D' && player.dir === 'down') { tryExit(); return; }
     if (c === 'B' || c === 'b') { enterBath(c); return; }
+    if (visit.room.flow === 'ryokan' && !visit.shoesOff) {
+      if (c === ',' || c === 'D') visit.lastGenkan = [player.x, player.y];
+      else if (visit.lastGenkan && !visit.shoeNag) {
+        [player.x, player.y] = visit.lastGenkan;
+        player.path = null;
+        player.dir = 'down';
+        visit.shoeNag = true;
+        const okami = staffById('okami');
+        if (okami) say(okami, { ja: 'お客様、靴をお脱ぎください！', kana: 'おきゃくさま、くつをおぬぎください！', en: 'Excuse me, please take off your shoes! (Use the shoe cupboard in the genkan.)' });
+        addTimer(2.5, () => { if (visit) visit.shoeNag = false; });
+        return;
+      } else if (visit.lastGenkan) {
+        [player.x, player.y] = visit.lastGenkan;
+        player.path = null;
+        return;
+      }
+    }
     const resting = !player.moving && !player.path;
-    if (c === 's' && resting && !visit.seated) {
+    if (SEATS.has(c) && resting && !visit.seated) {
       visit.seated = true;
       visit.seat = [tx, ty];
       player.x = tx * T + 8;
@@ -2487,8 +3148,10 @@ MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a cred
   }
 
   function visitAction() {
-    if (!visit || !visit.food || visit.food.eaten || visit.eating || !visit.seated) return null;
-    return { label: 'Eat: いただきます', act: eat };
+    if (!visit) return null;
+    if (visit.phoneRinging) return { label: 'Answer the phone (はい)', act: answerPhone };
+    if (!visit.food || visit.food.eaten || visit.eating || !visit.seated) return null;
+    return { label: visit.food.kind === 'tea' ? 'Drink: いただきます' : 'Eat: いただきます', act: eat };
   }
 
   // ---------- flows: restaurant, ramen, café ----------
@@ -2510,6 +3173,29 @@ MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a cred
         return;
       }
       if (!visit.done.has('order') && !visit.serverComing) callServer();
+    } else if (room.flow === 'karaoke') {
+      if (!visit.done.has('reception')) {
+        toast('Book a room at the 受付 (front desk) first.', 3500);
+        return;
+      }
+      if (!visit.singing) {
+        visit.singing = true;
+        const node = el('div', 'toast-line');
+        node.append(el('div', 'toast-ja', '🎤 いえーい！'), el('div', 'toast-sub', 'Pick a song on the screen (曲を選ぶ) and sing! The front desk will call when your time is nearly up.'));
+        toast(node, 4500);
+        addTimer(14, ringPhone);
+      }
+    } else if (room.flow === 'ryokan') {
+      if (!visit.done.has('checkin')) {
+        toast('Check in with the okami at the desk first.', 3500);
+        return;
+      }
+      if (!visit.food) {
+        const table = seatTableIn(world.at, visit.seat[0], visit.seat[1]);
+        visit.food = { kind: 'tea', x: table[0], y: table[1], eaten: false };
+        const okami = staffById('okami');
+        if (okami) say(okami, { ja: 'お茶をどうぞ。', kana: 'おちゃをどうぞ。', en: 'Here is some tea for you. (A green tea and a little wagashi sweet.)' });
+      }
     } else if (room.flow === 'cafe') {
       if (!visit.done.has('order')) {
         toast('Here you order at the counter first (ご注文はこちら), then sit down.', 4000);
@@ -2662,6 +3348,26 @@ MONEY: The learner is carrying ${yenText(state.yen)} in cash and also has a cred
       else say(st, { ja: 'ごゆっくりどうぞ。', kana: 'ごゆっくりどうぞ。', en: 'Please enjoy.' });
       return;
     }
+    if (room.flow === 'post') {
+      if (done('send')) say(st, { ja: 'ありがとうございました。', kana: 'ありがとうございました。', en: 'Thank you very much.' });
+      else if (!visit.number) say(st, { ja: '番号札をお取りください。', kana: 'ばんごうふだをおとりください。', en: 'Please take a number ticket. (The machine is by the door.)' });
+      else if (!visit.called) say(st, { ja: '番号でお呼びしますので、少々お待ちください。', kana: 'ばんごうでおよびしますので、しょうしょうおまちください。', en: 'We will call your number, so please wait a moment.' });
+      else if (st.id !== visit.calledTo) say(st, { ja: `${visit.number}番の方は、隣の窓口へどうぞ。`, kana: `${visit.number}ばんのかたは、となりのまどぐちへどうぞ。`, en: `Number ${visit.number}? Please go to the next counter.` });
+      else resumeOr('send');
+      return;
+    }
+    if (room.flow === 'karaoke') {
+      if (!done('reception')) resumeOr('reception');
+      else if (visit.currentStage === 'extend' && !done('extend')) resumeOr('extend');
+      else if (done('extend')) say(st, { ja: 'ありがとうございました。またお越しください！', kana: 'ありがとうございました。またおこしください！', en: 'Thank you very much. Please come again!' });
+      else say(st, { ja: '3番のお部屋へどうぞ。', kana: 'さんばんのおへやへどうぞ。', en: 'Please go to room 3. (Down the corridor on the left.)' });
+      return;
+    }
+    if (room.flow === 'ryokan') {
+      if (!done('checkin')) resumeOr('checkin');
+      else say(st, { ja: 'どうぞ、ごゆっくりお過ごしください。', kana: 'どうぞ、ごゆっくりおすごしください。', en: 'Please relax and enjoy your stay. (Sit at the low table for tea.)' });
+      return;
+    }
     const options = st.options || [];
     if (options.length === 1) { resumeOr(options[0].step); return; }
     const list = el('div', 'scene-options');
@@ -2697,10 +3403,10 @@ THIS VISIT HAPPENS IN STAGES inside the building. Messages that begin with [STAG
     const room = visit.room;
     const st = room.steps[stepId];
     const scenario = SCENARIOS.find(x => x.id === st.scenario);
-    const staff = staffById(st.staff);
+    const staff = staffById(stepStaffId(stepId));
     if (!scenario || !staff) return;
 
-    if (st.basket && !visit.basket.length && visit.placeId !== 'pharmacy') {
+    if (st.basket && !st.optionalBasket && !visit.basket.length && visit.placeId !== 'pharmacy') {
       say(staff, { ja: 'いらっしゃいませ。', kana: 'いらっしゃいませ。', en: 'Welcome.' }, false);
       toast('Your basket is empty. Tap a shelf to pick something first.', 3500);
       return;
@@ -2719,9 +3425,10 @@ THIS VISIT HAPPENS IN STAGES inside the building. Messages that begin with [STAG
     if (st.basket) {
       if (visit.basket.length) {
         const total = visit.basket.reduce((a, b) => a + b.price, 0);
-        extra.push(`The learner brings these items: ${visit.basket.map(b => `${b.ja} (¥${b.price})`).join(', ')}. Total ¥${total}. Use exactly these items and prices.`);
+        if (st.keepBasket) extra.push(`The learner is holding these items from the racks and wants to ask about them: ${visit.basket.map(b => `${b.ja} (¥${b.price})`).join(', ')}. They pay later at the register, so paid_yen stays 0 in this stage.`);
+        else extra.push(`The learner brings these items: ${visit.basket.map(b => `${b.ja} (¥${b.price})`).join(', ')}. Total ¥${total}. Use exactly these items and prices.`);
       } else {
-        extra.push('The learner has not picked anything from the shelves yet.');
+        extra.push(st.optionalBasket ? 'The learner did not pick anything from the shelves.' : 'The learner has not picked anything from the shelves yet.');
       }
     }
     if (room.flow === 'ramen') {
@@ -2766,7 +3473,7 @@ Start this stage now with your first line in character, and fill briefing with 4
         finishedNotice: 'This step is done. Keep chatting, or tap Review for feedback.',
         onDone: () => closeTalk(),
         onTurn: turn => {
-          const who = staffById(room.steps[visit.currentStage].staff);
+          const who = staffById(stepStaffId(visit.currentStage));
           if (who && turn.reply_ja) say(who, { ja: turn.reply_ja }, false);
           handlePaid(turn);
         },
@@ -2810,7 +3517,7 @@ Start this stage now with your first line in character, and fill briefing with 4
       refreshHud();
       toast(msg, 3000);
     }
-    if (st.basket && visit.basket.length) {
+    if (st.basket && !st.keepBasket && visit.basket.length) {
       visit.basketPaid = true;
       visit.basket = [];
       refreshHud();
@@ -2829,6 +3536,11 @@ Start this stage now with your first line in character, and fill briefing with 4
       notice(`${msg} The cook starts on your bowl.`, 'Wait for my food', serveFood);
     } else if (room.flow === 'cafe') {
       notice(`${msg} Take a seat at any table and your drink will come over.`, 'Find a seat', () => closeTalk());
+    } else if (room.flow === 'karaoke') {
+      if (stepId === 'reception') notice(`${msg} Your room is number 3, down the corridor. Sit on the sofa to start singing.`, 'Go to room 3', () => { closeTalk(); walkTo(2, 5); });
+      else notice(`${msg} Back to singing! (In this game the bill is already settled, so you can leave whenever you like.)`, 'Hang up', () => closeTalk());
+    } else if (room.flow === 'ryokan') {
+      notice(`${msg} Sit at the low table and the okami will bring you some tea.`, 'Sit down for tea', () => { closeTalk(); walkTo(3, 4); });
     } else {
       notice(`${msg} Keep talking if you like, tap Review for feedback, or step away.`, 'Step away', () => closeTalk());
     }
@@ -2933,13 +3645,24 @@ Start this stage now with your first line in character, and fill briefing with 4
   function openFareMachine() {
     const grid = el('div', 'atm-grid ticket-grid');
     const status = el('div', 'ticket-status', 'Pick a destination (行き先, いきさき). Prices are for one adult (大人, おとな).');
-    RI.TRAIN_FARES.forEach(f => {
+    const fares = [
+      ...(C.TRAIN_TO || []).map(t => ({ ja: t.ja, kana: t.kana, en: `${AREAS[t.area].NAME_EN} (next stop)`, price: t.fare, area: t.area })),
+      ...RI.TRAIN_FARES,
+    ];
+    fares.forEach(f => {
       const b = el('button', 'atm-btn ticket-btn');
       b.append(el('div', 'ticket-ja', f.ja), el('div', 'ticket-kana', f.kana), el('div', 'ticket-en', f.en), el('div', 'ticket-price', `¥${f.price.toLocaleString('en-US')}`));
       b.addEventListener('click', () => {
         if (state.yen < f.price) { status.textContent = 'Not enough cash! There is an ATM at the convenience store.'; return; }
         addYen(-f.price);
         status.textContent = `きっぷを買いました: a ticket to ${f.ja} (${f.kana}) for ¥${f.price.toLocaleString('en-US')}.`;
+        if (f.area) {
+          state.ticket = f.area;
+          persist();
+          status.textContent += ' Now go through the ticket gates (改札).';
+        } else {
+          status.textContent += ' (That trip is not in the game yet, but now you know how to buy the ticket!)';
+        }
       });
       grid.append(b);
     });
@@ -2951,6 +3674,109 @@ Start this stage now with your first line in character, and fill briefing with 4
   }
 
 
+
+  // ---------- trains between neighbourhoods ----------
+
+  function openGates() {
+    const list = el('div', 'scene-options');
+    (C.TRAIN_TO || []).forEach(d => {
+      const ticket = state.ticket === d.area;
+      const b = el('button', 'scene-option');
+      b.append(
+        el('div', 'scene-option-title', `${d.ja} · ${AREAS[d.area].NAME_EN}`),
+        el('div', 'scene-option-desc', ticket ? 'Put your ticket (きっぷ) into the gate' : `Touch your IC card on the reader (ピッ！) · ¥${d.fare} is charged to the card`),
+      );
+      b.addEventListener('click', () => rideTrain(d, ticket));
+      list.append(b);
+    });
+    openSheet('改札 · Ticket gates', [
+      el('p', null, 'Where are you going?'),
+      list,
+      el('p', 'sign-note', 'Most people just touch an IC card such as Suica or PASMO. With a paper ticket (切符), put it in the slot and take it back out on the other side.'),
+    ]);
+  }
+
+  function rideTrain(d, usedTicket) {
+    const dest = AREAS[d.area];
+    if (usedTicket) state.ticket = null;
+    else {
+      addYen(-d.fare);
+      toast(`ピッ！ ¥${d.fare} charged to your IC card`, 2500);
+    }
+    persist();
+    const lines = [
+      { ja: 'まもなく、1番線に電車が参ります。黄色い線の内側までお下がりください。', kana: 'まもなく、いちばんせんに でんしゃが まいります。きいろい せんの うちがわまで おさがりください。', en: 'A train will soon arrive at platform 1. Please stand behind the yellow line.' },
+      { ja: 'ドアが閉まります。ご注意ください。', kana: 'どあが しまります。ごちゅういください。', en: 'The doors are closing. Please be careful.' },
+      { ja: `次は、${dest.NAME}、${dest.NAME}です。お出口は左側です。`, kana: `つぎは、${d.kana}、${d.kana}です。おでぐちは ひだりがわです。`, en: `The next stop is ${dest.NAME_EN}. The doors on the left side will open.` },
+      { ja: `${dest.NAME}、${dest.NAME}です。ご乗車ありがとうございました。`, kana: `${d.kana}、${d.kana}です。ごじょうしゃ ありがとうございました。`, en: `This is ${dest.NAME_EN}. Thank you for riding with us.` },
+    ];
+    const view = el('canvas', 'ride-canvas');
+    const box = el('div', 'ride-lines');
+    const off = el('button', 'btn btn-primary ride-off', `降りる · Get off at ${dest.NAME}`);
+    off.hidden = true;
+    off.addEventListener('click', () => arriveIn(d.area));
+    openSheet('電車 · On the train', [view, box, off]);
+
+    // A little window view of the town rolling past.
+    const pr = window.devicePixelRatio || 1;
+    const VW = 160;
+    const VH = 48;
+    view.width = VW;
+    view.height = VH;
+    view.style.width = '100%';
+    const v = view.getContext('2d');
+    v.imageSmoothingEnabled = false;
+    let offset = 0;
+    let lastT = performance.now();
+    const houses = Array.from({ length: 12 }, (_, i) => ({ x: i * 26, h: 10 + Math.floor(hash(i, 3) * 14), c: ['#e9e1d2', '#dcc59a', '#dfe3e6', '#a8574a', '#f7f7f4'][i % 5] }));
+    const draw = now => {
+      if (!view.isConnected) return;
+      const dt = Math.min(0.05, (now - lastT) / 1000);
+      lastT = now;
+      const moving = box.childElementCount >= 2 && box.childElementCount < 4;
+      offset += (moving ? 60 : 4) * dt;
+      rect(v, 0, 0, VW, VH, '#bfe0f2');
+      houses.forEach(hs => {
+        const x = ((hs.x - offset) % 312 + 312) % 312 - 26;
+        rect(v, x, 34 - hs.h, 20, hs.h, hs.c);
+        rect(v, x, 34 - hs.h, 20, 3, '#5f6873');
+        rect(v, x + 4, 38 - hs.h, 5, 4, '#9ec3db');
+      });
+      rect(v, 0, 34, VW, 14, '#8f8576');
+      for (let x = -((offset * 2) % 12); x < VW; x += 12) rect(v, x, 40, 8, 2, '#5f4a37');
+      // Window frames of the carriage.
+      rect(v, 0, 0, VW, 4, '#d9d9d4');
+      rect(v, 0, 44, VW, 4, '#d9d9d4');
+      for (let x = 0; x < VW; x += 53) rect(v, x, 0, 4, VH, '#d9d9d4');
+      requestAnimationFrame(draw);
+    };
+    requestAnimationFrame(draw);
+
+    lines.forEach((ln, i) => {
+      setTimeout(() => {
+        if (!box.isConnected) return;
+        const row = el('div', 'ride-line');
+        const listen = el('button', 'chip', 'Listen');
+        listen.addEventListener('click', () => { if (window.Voice) Voice.speak(ln.kana); });
+        row.append(el('div', 'ride-ja', ln.ja), el('div', 'ride-kana', ln.kana), el('div', 'ride-en', ln.en), listen);
+        box.append(row);
+        if (i === lines.length - 1) off.hidden = false;
+        (i === lines.length - 1 ? off : row).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }, 600 + i * 2600);
+    });
+  }
+
+  function arriveIn(areaId) {
+    if (window.Voice) Voice.stop();
+    state.area = areaId;
+    const S = AREAS[areaId].START;
+    state.x = Math.round(S.x * T);
+    state.y = Math.round(S.y * T + 4);
+    state.arrived = true;
+    persist();
+    location.reload();
+  }
+
   // ---------- start ----------
 
   resize();
@@ -2961,4 +3787,14 @@ Start this stage now with your first line in character, and fill briefing with 4
     save('kc_city_seen', '1');
     showHelp();
   }
+  state.seen = state.seen || {};
+  if (state.arrived) {
+    state.arrived = false;
+    const node = el('div', 'toast-line');
+    node.append(el('div', 'toast-ja', `${C.NAME}に着きました！`), el('div', 'toast-sub', `${C.NAME_EN}: you got off the train and walked out of the station.`));
+    setTimeout(() => toast(node, 2600), 300);
+    if (!state.seen[AREA_ID] && C.INTRO) setTimeout(showAreaIntro, 3000);
+  }
+  state.seen[AREA_ID] = true;
+  persist();
 })();

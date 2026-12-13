@@ -371,3 +371,30 @@
 .bath-line { margin-top: 6px; }
 .hud-basket { white-space: nowrap; }
 .hud-btn[hidden] { display: none; }
+
+/* あさひ町: shrine rituals, train rides, stamp-book sections */
+.order-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.order-btn {
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  border-radius: 10px; padding: 10px; text-align: center; cursor: pointer; font: inherit;
+  transition: transform 0.1s;
+}
+.order-btn.ok { background: var(--tag-bg); border-color: var(--accent); opacity: 0.7; }
+.order-btn.wrong { border-color: #c0392b; transform: translateX(3px); }
+.order-ja { font-size: 1.05rem; font-weight: 600; }
+.order-kana { font-size: 0.75rem; color: var(--text-muted); }
+.order-done { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.order-step { font-size: 0.88rem; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--tag-bg); border-radius: 4px; }
+.gacha-out { min-height: 20px; }
+.ride-canvas { display: block; width: 100%; image-rendering: pixelated; border-radius: 8px; }
+.ride-lines { display: flex; flex-direction: column; gap: 8px; }
+.ride-line { padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+.ride-ja { font-size: 1.02rem; font-weight: 600; }
+.ride-kana { font-size: 0.8rem; color: var(--accent); }
+.ride-en { font-size: 0.82rem; color: var(--text-muted); }
+.ride-line .chip { margin-top: 4px; }
+.ride-off { width: 100%; }
+.ride-off[hidden] { display: none; }
+.stamp-area { font-weight: 700; margin: 6px 0 2px; }
+.song-words { display: flex; flex-wrap: wrap; gap: 6px; }
+.song-word { font-size: 0.78rem; padding: 3px 8px; border-radius: 999px; background: var(--tag-bg); }

@@ -1,11 +1,14 @@
 // さくら町: the map, places, signs and people of the city game. Tiles are 16 px; coordinates are in tiles.
-window.CITY = (() => {
+// Each neighbourhood is one entry in CITY_AREAS; the train links them.
+window.CITY_AREAS = window.CITY_AREAS || {};
+window.CITY_AREAS.sakura = (() => {
   const W = 48;
   const H = 32;
 
   // ---- ground ----
   // S sidewalk, P station plaza, R road, X crosswalk (h: bars run east-west, v: north-south), L parking,
-  // G grass, K temple gravel, T railway, H hedge, w water, D bridge, F temple wall, g temple gate.
+  // G grass, K temple gravel (Kp: stone path), T railway, H hedge, w water, D bridge (Dr: road on it),
+  // F temple wall, g temple gate, A covered shopping arcade.
   function buildGround() {
     const g = Array.from({ length: H }, () => Array(W).fill('S'));
     const fill = (x0, y0, x1, y1, c) => {
@@ -30,9 +33,11 @@ window.CITY = (() => {
     fill(29, 21, 29, 27, 'F');
     fill(47, 21, 47, 27, 'F');
     fill(30, 27, 46, 27, 'F');
+    fill(37, 21, 38, 26, 'Kp');
     fill(37, 27, 38, 27, 'g');
     fill(0, 29, W - 1, H - 1, 'w');
     fill(22, 29, 25, H - 1, 'D');
+    fill(23, 29, 24, H - 1, 'Dr');
     return g;
   }
 
@@ -153,7 +158,7 @@ window.CITY = (() => {
   };
 
   // Where each place is, so you can find it and so the AI can give real directions.
-  const MAP_DESCRIPTION = `Map of さくら町 (Sakura-chō), a small neighbourhood. さくら駅 (Sakura Station) is at the north end; the railway runs along the top. The main street (大通り) runs east to west just south of the station. On the north side of the main street: ホテルさくら (Hotel Sakura) and the convenience store さくらマート to the west of the station, and 喫茶ひだまり (a coffee shop) and the pharmacy (薬局) to the east. There is a taxi stand and a bus stop in front of the station. A road runs south from the station across the main street, to the bridge over the river. Between the main street and the second street, on the west side: ラーメン一番 (ramen), 居酒屋たぬき (izakaya) and 寿司 海 (sushi); on the east side: the 交番 (police box) on the corner and the souvenir shop お土産さくら屋. South of the second street, on the west side: さくら温泉 (hot-spring bath) and さくら公園 (park); on the east side: the temple 桜山寺 with its reception booth (受付). A river runs along the south edge.`;
+  const MAP_DESCRIPTION = `Map of さくら町 (Sakura-chō), a small neighbourhood. さくら駅 (Sakura Station) is at the north end; the railway runs along the top. The main street (大通り) runs east to west just south of the station. On the north side of the main street: ホテルさくら (Hotel Sakura) and the convenience store さくらマート to the west of the station, and 喫茶ひだまり (a coffee shop) and the pharmacy (薬局) to the east. There is a taxi stand and a bus stop in front of the station. A road runs south from the station across the main street, to the bridge over the river. Between the main street and the second street, on the west side: ラーメン一番 (ramen), 居酒屋たぬき (izakaya) and 寿司 海 (sushi); on the east side: the 交番 (police box) on the corner and the souvenir shop お土産さくら屋. South of the second street, on the west side: さくら温泉 (hot-spring bath) and さくら公園 (park); on the east side: the temple 桜山寺 with its reception booth (受付). A river runs along the south edge. Trains from さくら駅 go to あさひ町 (Asahi-chō), one stop away (about 3 minutes, ¥180): an older neighbourhood with a covered shopping arcade, street food and a Shinto shrine.`;
 
   // ---- people ----
   // Encounters are short AI conversations with someone on the street. Each can happen once a day.
@@ -270,5 +275,19 @@ window.CITY = (() => {
     { id: 'taxi', place: 'taxi', scenario: 'taxi', text: 'Take a taxi from the station' },
   ];
 
-  return { W, H, buildGround, BUILDINGS, SIGNS, EXTRA_KANJI, PLACES, MAP_DESCRIPTION, ENCOUNTERS, GREETINGS, TREES, PROPS, POLES, TASKS, START: { x: 23.5, y: 8.5 } };
+  return {
+    id: 'sakura', NAME: 'さくら町', NAME_EN: 'Sakura-chō', W, H, buildGround, BUILDINGS, SIGNS, EXTRA_KANJI, PLACES, MAP_DESCRIPTION, ENCOUNTERS, GREETINGS, TREES, PROPS, POLES, TASKS,
+    START: { x: 23.5, y: 8.5 },
+    GATE: { x: 36, y: 27 },
+    WIRES: [[0, 4], [6, 9]],
+    CARS: [
+      { x: 40, y: 9, dir: 1, color: '#c0392b', speed: 50 },
+      { x: 500, y: 10, dir: -1, color: '#f4f4f0', speed: 45 },
+      { x: 300, y: 19, dir: 1, color: '#2c3e50', speed: 40, taxi: true },
+      { x: 650, y: 20, dir: -1, color: '#7fb069', speed: 42 },
+    ],
+    WALKERS: [[8, 8], [28, 8], [40, 11], [5, 18], [35, 18], [16, 28], [44, 28], [18, 11]],
+    TRAIN_TO: [{ area: 'asahi', ja: 'あさひ町', kana: 'あさひちょう', fare: 180 }],
+  };
 })();
+window.CITY = window.CITY_AREAS.sakura;
