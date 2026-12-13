@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>さくら町 · Kanji Cards</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="favicon-32.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#2b2620">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="style.css?v=20261214d">
+<link rel="stylesheet" href="city.css?v=20261214d">
+</head>
+<body class="city-body">
+
+<canvas id="city"></canvas>
+
+<div class="hud">
+  <a class="hud-btn" href="index.html" aria-label="Back to the app">&larr;</a>
+  <span id="hud-yen" class="hud-pill">¥20,000</span>
+  <span class="hud-spacer"></span>
+  <button id="hud-tasks" class="hud-btn">Tasks</button>
+  <button id="hud-map" class="hud-btn">Map</button>
+  <button id="hud-stamps" class="hud-btn" aria-label="Stamp book">印</button>
+  <button id="hud-settings" class="hud-btn" aria-label="Settings">⚙︎</button>
+</div>
+
+<div id="joystick" class="joystick" hidden><div class="joy-knob"></div></div>
+<button id="action-btn" class="action-btn" hidden></button>
+<div id="toast" class="toast" hidden></div>
+
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-card">
+    <button id="sheet-close" class="sheet-close" aria-label="Close">&times;</button>
+    <div id="sheet-body"></div>
+  </div>
+</div>
+
+<section id="scene" class="scene" hidden>
+  <header class="scene-top">
+    <div class="scene-heading">
+      <div id="scene-title" class="scene-title"></div>
+      <div id="scene-sub" class="scene-sub"></div>
+    </div>
+    <button id="scene-leave" class="btn btn-small">Leave</button>
+  </header>
+  <canvas id="scene-art" class="scene-art"></canvas>
+  <div id="scene-body" class="scene-body"></div>
+</section>
+
+<script src="data.js?v=20261214d"></script>
+<script src="gemini.js?v=20261214d"></script>
+<script src="voice.js?v=20261214d"></script>
+<script src="romaji.js?v=20261214d"></script>
+<script src="convo.js?v=20261214d"></script>
+<script src="city-data.js?v=20261214d"></script>
+<script src="city.js?v=20261214d"></script>
+</body>
+</html>

@@ -182,6 +182,18 @@
     practiceBtn.addEventListener('click', () => window.KanjiApp.openPractice());
     practiceCard.append(practiceInfo, practiceBtn);
     groupListEl.append(practiceCard);
+
+    const cityCard = el('div', 'group-card city-card');
+    const cityInfo = el('div', 'group-card-info');
+    cityInfo.append(
+      el('div', 'group-card-name', 'Explore the city'),
+      el('div', 'group-card-count', 'game · さくら町'),
+      el('div', 'group-card-desc', 'Walk around a Japanese neighbourhood, read the signs, talk to people and go into shops, the station and your hotel. Uses your Gemini key.'),
+    );
+    const cityBtn = el('a', 'btn btn-learn-inline', 'Play');
+    cityBtn.href = 'city.html';
+    cityCard.append(cityInfo, cityBtn);
+    groupListEl.append(cityCard);
   }
 
   document.getElementById('btn-open-rules').addEventListener('click', () => showView('rules'));
@@ -468,4 +480,11 @@
 
   renderHome();
   showView('home');
+
+  // Other pages (the city game) link back here with #practice or #voice.
+  window.addEventListener('DOMContentLoaded', () => {
+    if (location.hash === '#practice') window.KanjiApp.openPractice();
+    else if (location.hash === '#voice') Voice.openSettings('home');
+    if (location.hash) history.replaceState(null, '', location.pathname);
+  });
 })();

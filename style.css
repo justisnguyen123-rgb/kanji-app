@@ -709,3 +709,7 @@ body {
 .voice-diag { font-size: 0.8rem; color: var(--accent); min-height: 1em; line-height: 1.4; }
 .voice-diag:empty { display: none; }
 .chat-situation { margin-top: 4px; color: var(--text); }
+
+/* Links styled as buttons (city game launch, links between pages) */
+a.btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+.city-card { border-color: var(--accent); }
